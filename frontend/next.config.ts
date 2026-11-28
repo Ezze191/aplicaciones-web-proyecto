@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     agentFeedback: true,
+    agentUpgrade: "security",
   },
   cacheComponents: false,
   turbopack: {
