@@ -999,6 +999,18 @@ export class ReportsService {
       );
     }
 
+    if (
+      dto.status === 'EN_PROCESO' ||
+      dto.status === 'RESUELTO' ||
+      report.currentStatus === 'ASIGNADO' ||
+      report.currentStatus === 'EN_PROCESO' ||
+      report.currentStatus === 'RESUELTO'
+    ) {
+      throw new ForbiddenException(
+        'Una vez asignado el reporte, solo la cuadrilla asignada puede iniciarlo (En Reparación) y finalizarlo (Resuelto).',
+      );
+    }
+
     const prevStatus = report.currentStatus;
     await this.dataSource.transaction(async (manager) => {
       if (dto.status === 'RESUELTO') {

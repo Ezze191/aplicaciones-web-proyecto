@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
-  ArrowRight,
   Ban,
   Calendar,
   MapPin,
@@ -40,39 +39,6 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   const [loading, setLoading] = useState(false);
 
   if (!isOpen || !report) return null;
-
-  const getNextAction = (): {
-    status: 'EN_PROCESO' | 'RESUELTO';
-    label: string;
-  } | null => {
-    if (report.currentStatus === 'ASIGNADO') {
-      return { status: 'EN_PROCESO', label: 'Pasar a En Reparación' };
-    }
-    if (report.currentStatus === 'EN_PROCESO') {
-      return { status: 'RESUELTO', label: 'Marcar como Resuelto' };
-    }
-    return null;
-  };
-
-  const nextAction = getNextAction();
-
-  const handleAdvance = async (nextStatus: 'EN_PROCESO' | 'RESUELTO') => {
-    setLoading(true);
-    try {
-      const updated = await apiFetch<ApiReport>(`/reports/${report.id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      onUpdated(updated, `Folio ${report.folio} actualizado.`);
-      onClose();
-    } catch (err) {
-      onError(
-        err instanceof ApiError ? err.message : 'No se pudo actualizar estado.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleReject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -302,16 +268,13 @@ export const DetailModal: React.FC<DetailModalProps> = ({
               </button>
             )}
 
-            {nextAction && (
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => void handleAdvance(nextAction.status)}
-                className="px-4 py-2 text-xs font-semibold text-white bg-[#155ead] hover:bg-[#0f4a8a] rounded-lg flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-              >
-                <span>{nextAction.label}</span>
-                <ArrowRight className="size-3.5" />
-              </button>
+            {(report.currentStatus === 'ASIGNADO' ||
+              report.currentStatus === 'EN_PROCESO') && (
+              <span className="text-[11px] font-medium text-[#5e7085] bg-[#f3f6fa] border border-[#dce4ed] px-3 py-1.5 rounded-lg">
+                {report.currentStatus === 'ASIGNADO'
+                  ? 'En espera de que la cuadrilla inicie el trabajo'
+                  : 'En reparación por la cuadrilla asignada'}
+              </span>
             )}
           </div>
         </div>

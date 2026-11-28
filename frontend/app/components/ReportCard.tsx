@@ -9,6 +9,7 @@ interface ReportCardProps {
   onDispatch: (report: ApiReport) => void;
   onViewDetail: (report: ApiReport) => void;
   onDragStart?: (e: React.DragEvent<HTMLDivElement>, report: ApiReport) => void;
+  onDragEnd?: () => void;
 }
 
 export const ReportCard: React.FC<ReportCardProps> = ({
@@ -16,8 +17,10 @@ export const ReportCard: React.FC<ReportCardProps> = ({
   onDispatch,
   onViewDetail,
   onDragStart,
+  onDragEnd,
 }) => {
   const isEnReparacion = report.kanbanStatus === 'en_reparacion';
+  const isDraggable = Boolean(onDragStart) && report.kanbanStatus === 'nuevos';
 
   const renderPriorityBadge = () => {
     switch (report.slaStatus) {
@@ -70,9 +73,15 @@ export const ReportCard: React.FC<ReportCardProps> = ({
 
   return (
     <div
-      draggable={Boolean(onDragStart)}
-      onDragStart={(e) => onDragStart?.(e, report)}
-      className={`bg-white border rounded-[12px] p-4 flex flex-col gap-3 shadow-xs hover:shadow-md transition-all group cursor-grab active:cursor-grabbing ${
+      draggable={isDraggable}
+      onDragStart={(e) => {
+        if (!isDraggable) return;
+        onDragStart?.(e, report);
+      }}
+      onDragEnd={() => onDragEnd?.()}
+      className={`bg-white border rounded-[12px] p-4 flex flex-col gap-3 shadow-xs hover:shadow-md transition-all group ${
+        isDraggable ? 'cursor-grab active:cursor-grabbing' : ''
+      } ${
         isEnReparacion
           ? 'border-[#a5cbef] ring-1 ring-[#a5cbef]/50'
           : 'border-[#dce4ed]'
