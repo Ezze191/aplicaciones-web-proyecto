@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   AlertCircle,
 } from 'lucide-react';
+import { AppLoader } from '../../components/AppLoader';
 import { CiudadanoHeader } from '../../components/CiudadanoHeader';
 import { AlertType, SweetAlert } from '../../components/SweetAlert';
 import {
@@ -21,6 +22,7 @@ import {
   PhotographicEvidenceItem,
   ReportHistoryItem,
 } from '../../lib/api';
+import { useRequireAuth } from '../../lib/auth';
 
 const InteractiveMap = dynamic(
   () => import('../../components/InteractiveMap').then((m) => m.InteractiveMap),
@@ -34,6 +36,10 @@ interface FolioDetailResponse {
 }
 
 function TrazabilidadReporteContent() {
+  const { user, loading: authLoading } = useRequireAuth([
+    'ROLE_CITIZEN',
+    'ROLE_ADMIN',
+  ]);
   const params = useParams<{ folio?: string }>();
   const folioParam = decodeURIComponent(params?.folio ?? '').toUpperCase();
 
@@ -70,9 +76,10 @@ function TrazabilidadReporteContent() {
   };
 
   useEffect(() => {
+    if (authLoading || !user) return;
     void loadFolio();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [folioParam]);
+  }, [authLoading, user, folioParam]);
 
   const handleShare = async () => {
     const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
@@ -114,9 +121,18 @@ function TrazabilidadReporteContent() {
     }
   };
 
+  if (authLoading || !user) {
+    return (
+      <AppLoader
+        title="Verificando sesión"
+        subtitle="Consultando expediente del folio"
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f3f6fa] flex flex-col font-sans text-[#172b43]">
-      <CiudadanoHeader />
+      <CiudadanoHeader userOverride={user} />
 
       <SweetAlert
         open={alertState.open}

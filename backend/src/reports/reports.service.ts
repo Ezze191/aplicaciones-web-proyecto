@@ -44,6 +44,7 @@ interface DuplicateQueryRow {
   report_id: string;
   folio: string;
   current_status: ReportStatusEnum;
+  risk_level: RiskLevel;
   upvotes_count: number;
   address_reference: string;
   description: string;
@@ -150,6 +151,7 @@ export class ReportsService {
 
   async checkDuplicates(dto: CheckDuplicatesDto) {
     const radius = dto.radiusMeters ?? 50;
+    const normalizedInputDescription = dto.description?.trim().toLowerCase() ?? '';
 
     const rows = await this.dataSource.query<DuplicateQueryRow[]>(
       `
@@ -157,6 +159,7 @@ export class ReportsService {
         ir.id AS report_id,
         ir.folio,
         ir.current_status,
+        ir.risk_level,
         ir.upvotes_count,
         ir.address_reference,
         ir.description,
@@ -186,27 +189,46 @@ export class ReportsService {
           $4
         )
       ORDER BY distance_meters ASC
-      LIMIT 5
+      LIMIT 10
       `,
       [dto.lng, dto.lat, dto.categoryId, radius],
     );
 
+    const matches = rows
+      .map((r) => {
+        const isSameDescription =
+          normalizedInputDescription.length > 0 &&
+          r.description.trim().toLowerCase() === normalizedInputDescription;
+        const isSameRisk = !dto.riskLevel || r.risk_level === dto.riskLevel;
+        const isExactDuplicate = isSameDescription && isSameRisk;
+
+        return {
+          reportId: r.report_id,
+          folio: r.folio,
+          currentStatus: r.current_status,
+          upvotesCount: r.upvotes_count,
+          addressReference: r.address_reference,
+          description: r.description,
+          categoryName: r.category_name,
+          departmentName: r.department_name,
+          departmentCode: r.department_code,
+          beforeImageUrl: r.before_image_url,
+          distanceMeters: Math.round(Number(r.distance_meters)),
+          isExactDuplicate,
+        };
+      })
+      .sort((a, b) => {
+        if (a.isExactDuplicate !== b.isExactDuplicate) {
+          return a.isExactDuplicate ? -1 : 1;
+        }
+        return a.distanceMeters - b.distanceMeters;
+      });
+
     return {
-      hasDuplicates: rows.length > 0,
+      hasDuplicates: matches.length > 0,
+      hasExactDuplicate: matches.some((m) => m.isExactDuplicate),
       radiusMeters: radius,
-      matches: rows.map((r) => ({
-        reportId: r.report_id,
-        folio: r.folio,
-        currentStatus: r.current_status,
-        upvotesCount: r.upvotes_count,
-        addressReference: r.address_reference,
-        description: r.description,
-        categoryName: r.category_name,
-        departmentName: r.department_name,
-        departmentCode: r.department_code,
-        beforeImageUrl: r.before_image_url,
-        distanceMeters: Math.round(Number(r.distance_meters)),
-      })),
+      matches: matches.slice(0, 5),
     };
   }
 
@@ -246,6 +268,39 @@ export class ReportsService {
       throw new NotFoundException('La categoría seleccionada no existe.');
     }
 
+    const riskLevel: RiskLevel =
+      dto.riskLevel ??
+      (category.priorityWeight >= 5
+        ? 'CRITICO'
+        : category.priorityWeight >= 4
+          ? 'ALTO'
+          : 'MEDIO');
+
+    const exactDuplicateRows = await this.dataSource.query<{ folio: string }[]>(
+      `
+      SELECT ir.folio
+      FROM incident_reports ir
+      WHERE ir.category_id = $1
+        AND ir.risk_level = $2
+        AND LOWER(TRIM(ir.description)) = LOWER(TRIM($3))
+        AND ir.current_status NOT IN ('RESUELTO', 'RECHAZADO')
+        AND ir.master_report_id IS NULL
+        AND ST_DWithin(
+          ir.location_geom::geography,
+          ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography,
+          50
+        )
+      LIMIT 1
+      `,
+      [category.id, riskLevel, dto.description, dto.lng, dto.lat],
+    );
+
+    if (exactDuplicateRows.length > 0) {
+      throw new ConflictException(
+        `Ya existe un reporte idéntico activo (${exactDuplicateRows[0].folio}) dentro del mismo rango (50 m). No se puede crear otro; vota para confirmar que sigue ahí.`,
+      );
+    }
+
     const department = category.department;
     const folio = await FolioFactory.generateIncidentFolio(
       this.dataSource,
@@ -257,14 +312,6 @@ export class ReportsService {
       folio,
       'antes',
     );
-
-    const riskLevel: RiskLevel =
-      dto.riskLevel ??
-      (category.priorityWeight >= 5
-        ? 'CRITICO'
-        : category.priorityWeight >= 4
-          ? 'ALTO'
-          : 'MEDIO');
 
     const createdId = await this.dataSource.transaction(async (manager) => {
       const inserted = await manager.query<{ id: string }[]>(

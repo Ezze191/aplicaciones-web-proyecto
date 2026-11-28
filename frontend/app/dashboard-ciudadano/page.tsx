@@ -72,7 +72,10 @@ function getStatusBadgeClass(status: ApiReport['currentStatus']): string {
 }
 
 export default function DashboardCiudadanoPage() {
-  const { user, loading: authLoading } = useRequireAuth();
+  const { user, loading: authLoading } = useRequireAuth([
+    'ROLE_CITIZEN',
+    'ROLE_ADMIN',
+  ]);
 
   const [activeTab, setActiveTab] = useState<CitizenTab>('mapa');
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
@@ -170,7 +173,7 @@ export default function DashboardCiudadanoPage() {
   }, [loadData]);
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading || !user) return;
     void loadData(userCoords);
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       const onSuccess = (pos: GeolocationPosition) => {
@@ -199,7 +202,7 @@ export default function DashboardCiudadanoPage() {
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading]);
+  }, [authLoading, user]);
 
   const filteredReports = useMemo(() => {
     return reports.filter((r) => {
@@ -294,7 +297,7 @@ export default function DashboardCiudadanoPage() {
     }
   };
 
-  if (authLoading) {
+  if (authLoading || !user) {
     return (
       <AppLoader
         title="Verificando sesión ciudadana"

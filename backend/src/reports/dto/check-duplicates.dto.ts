@@ -1,5 +1,16 @@
 import { Type } from 'class-transformer';
-import { IsLatitude, IsLongitude, IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsLatitude,
+  IsLongitude,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class CheckDuplicatesDto {
   @Type(() => Number)
@@ -19,4 +30,13 @@ export class CheckDuplicatesDto {
   @Min(10)
   @Max(500)
   radiusMeters?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
+
+  @IsOptional()
+  @IsEnum(['BAJO', 'MEDIO', 'ALTO', 'CRITICO'])
+  riskLevel?: 'BAJO' | 'MEDIO' | 'ALTO' | 'CRITICO';
 }

@@ -152,7 +152,7 @@ export default function DashboardTecnicosPage() {
   );
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading || !user) return;
     void loadData(userCoords, sortMode);
 
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
@@ -171,7 +171,7 @@ export default function DashboardTecnicosPage() {
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, sortMode]);
+  }, [authLoading, user, sortMode]);
 
   useEffect(() => {
     return () => {
@@ -361,7 +361,7 @@ export default function DashboardTecnicosPage() {
     router.replace('/auth/login');
   };
 
-  if (authLoading) {
+  if (authLoading || !user) {
     return (
       <AppLoader
         title="Cargando portal de cuadrilla"

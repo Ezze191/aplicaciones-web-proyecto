@@ -64,11 +64,15 @@ interface DuplicateMatch {
   departmentCode: string;
   beforeImageUrl: string | null;
   distanceMeters: number;
+  isExactDuplicate?: boolean;
 }
 
 export default function ReportarFallaPage() {
   const router = useRouter();
-  const { user, loading: authLoading } = useRequireAuth();
+  const { user, loading: authLoading } = useRequireAuth([
+    'ROLE_CITIZEN',
+    'ROLE_ADMIN',
+  ]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [paso, setPaso] = useState<1 | 2 | 3>(1);
@@ -327,6 +331,7 @@ export default function ReportarFallaPage() {
     try {
       const dedup = await apiFetch<{
         hasDuplicates: boolean;
+        hasExactDuplicate?: boolean;
         matches: DuplicateMatch[];
       }>('/reports/check-duplicates', {
         method: 'POST',
@@ -336,6 +341,8 @@ export default function ReportarFallaPage() {
           lng: coords.lng,
           categoryId: selectedCategoryId,
           radiusMeters: 50,
+          description: descripcion.trim(),
+          riskLevel,
         }),
       });
 
@@ -398,7 +405,7 @@ export default function ReportarFallaPage() {
     await submitFinalReport();
   };
 
-  if (authLoading) {
+  if (authLoading || !user) {
     return (
       <AppLoader
         title="Cargando asistente de reporte"
@@ -1173,15 +1180,31 @@ export default function ReportarFallaPage() {
 
             <div className="space-y-1.5">
               <p className="text-[11px] font-bold tracking-wider uppercase text-[#b45309]">
-                DEDUPLICACIÓN GEOGRÁFICA
+                {duplicateMatch.isExactDuplicate
+                  ? 'REPORTE YA EXISTENTE'
+                  : 'DEDUPLICACIÓN GEOGRÁFICA'}
               </p>
               <h2 className="text-[22px] font-bold leading-tight text-[#172b43]">
-                Alguien ya reportó una falla cerca
+                {duplicateMatch.isExactDuplicate
+                  ? 'Este reporte ya existe en tu zona'
+                  : 'Alguien ya reportó una falla cerca'}
               </h2>
               <p className="text-[13px] text-[#5e7085] leading-relaxed">
-                Detectamos un reporte similar a{' '}
-                <strong>{duplicateMatch.distanceMeters} m</strong> de tu
-                ubicación (radio de 50 m).
+                {duplicateMatch.isExactDuplicate ? (
+                  <>
+                    Ya no se puede reportar nuevamente porque existe un reporte
+                    con las mismas respuestas a{' '}
+                    <strong>{duplicateMatch.distanceMeters} m</strong> de tu
+                    ubicación (radio de 50 m). Solo puedes votar para confirmar
+                    que sigue ahí.
+                  </>
+                ) : (
+                  <>
+                    Detectamos un reporte similar a{' '}
+                    <strong>{duplicateMatch.distanceMeters} m</strong> de tu
+                    ubicación (radio de 50 m).
+                  </>
+                )}
               </p>
             </div>
 
@@ -1222,14 +1245,16 @@ export default function ReportarFallaPage() {
                 <span>Sí, sigue ahí (+1 voto)</span>
               </button>
 
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleReportarDiferente}
-                className="w-full h-[48px] bg-white hover:bg-slate-50 border border-[#dce4ed] text-[#155ead] font-semibold text-[14px] rounded-[12px] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
-              >
-                No, es un problema totalmente diferente
-              </button>
+              {!duplicateMatch.isExactDuplicate && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleReportarDiferente}
+                  className="w-full h-[48px] bg-white hover:bg-slate-50 border border-[#dce4ed] text-[#155ead] font-semibold text-[14px] rounded-[12px] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  No, es un problema totalmente diferente
+                </button>
+              )}
             </div>
           </div>
         </div>
