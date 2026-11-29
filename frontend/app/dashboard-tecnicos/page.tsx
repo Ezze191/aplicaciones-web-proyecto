@@ -9,13 +9,13 @@ import {
   Camera,
   CheckCircle2,
   ClipboardList,
+  Clock,
   LocateFixed,
   LogOut,
   Navigation,
   RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
   Truck,
+  Upload,
   User,
   Users,
   Wrench,
@@ -37,7 +37,10 @@ import {
   WorkOrderView,
 } from '../lib/api';
 import { logoutSession, useRequireAuth } from '../lib/auth';
-import { dataUrlToWebpFile } from '../lib/imageUtils';
+import {
+  compressImageToWebP,
+  validateMobileCameraMetadata,
+} from '../lib/imageUtils';
 
 const InteractiveMap = dynamic(
   () => import('../components/InteractiveMap').then((m) => m.InteractiveMap),
@@ -46,13 +49,7 @@ const InteractiveMap = dynamic(
 
 type TechTab = 'asignados' | 'resueltos' | 'mi-cuadrilla';
 type SortMode = 'cercania' | 'urgencia';
-type CameraStep =
-  | 'closed'
-  | 'live'
-  | 'denied'
-  | 'review'
-  | 'confirm'
-  | 'resolved';
+type CameraStep = 'closed' | 'start-before' | 'timer' | 'evidence' | 'resolved';
 
 function haversineMeters(
   lat1: number,
@@ -68,6 +65,16 @@ function haversineMeters(
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function formatElapsedDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds]
+    .map((v) => String(v).padStart(2, '0'))
+    .join(':');
 }
 
 export default function DashboardTecnicosPage() {
@@ -95,12 +102,50 @@ export default function DashboardTecnicosPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
-  // Live Camera & Closure Flow (Figma 27:3828 -> 27:3852 -> 27:3894 -> 27:3951 / 27:4010)
+  // Flujo secuencial de evidencias (Antes y Después con validación EXIF móvil)
   const [cameraStep, setCameraStep] = useState<CameraStep>('closed');
-  const [capturedDataUrl, setCapturedDataUrl] = useState<string | null>(null);
+  const [beforeFile, setBeforeFile] = useState<File | null>(null);
+  const [beforePreview, setBeforePreview] = useState<string | null>(null);
+  const [beforeName, setBeforeName] = useState('');
+  const [afterFile, setAfterFile] = useState<File | null>(null);
+  const [afterPreview, setAfterPreview] = useState<string | null>(null);
+  const [afterName, setAfterName] = useState('');
   const [fieldNotes, setFieldNotes] = useState('');
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const beforeInputRef = useRef<HTMLInputElement | null>(null);
+  const beforeCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const afterInputRef = useRef<HTMLInputElement | null>(null);
+  const afterCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const [startedAtMap, setStartedAtMap] = useState<Record<string, number>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = window.localStorage.getItem('siu_work_order_started_at');
+      return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [nowTs, setNowTs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowTs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const persistStartedAt = useCallback((next: Record<string, number>) => {
+    setStartedAtMap(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          'siu_work_order_started_at',
+          JSON.stringify(next),
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, []);
 
   const [alertState, setAlertState] = useState<{
     open: boolean;
@@ -114,11 +159,14 @@ export default function DashboardTecnicosPage() {
     setTimeout(() => setToastMessage(null), 3200);
   };
 
-  const stopCameraStream = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
+  const resetEvidencePhotos = useCallback(() => {
+    setBeforeFile(null);
+    setBeforePreview(null);
+    setBeforeName('');
+    setAfterFile(null);
+    setAfterPreview(null);
+    setAfterName('');
+    setFieldNotes('');
   }, []);
 
   const loadData = useCallback(
@@ -173,12 +221,6 @@ export default function DashboardTecnicosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, user, sortMode]);
 
-  useEffect(() => {
-    return () => {
-      stopCameraStream();
-    };
-  }, [stopCameraStream]);
-
   const pendingOrders = useMemo(
     () => orders.filter((o) => o.reportStatus !== 'RESUELTO'),
     [orders],
@@ -194,20 +236,77 @@ export default function DashboardTecnicosPage() {
     [pendingOrders],
   );
 
-  const handleStartAttention = async (order: WorkOrderView) => {
+  const getLatestCoords = useCallback(
+    () =>
+      new Promise<{ lat: number; lng: number }>((resolve) => {
+        if (typeof navigator !== 'undefined' && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) =>
+              resolve({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+              }),
+            () => resolve(userCoords),
+            { enableHighAccuracy: true, timeout: 6000 },
+          );
+        } else {
+          resolve(userCoords);
+        }
+      }),
+    [userCoords],
+  );
+
+  const openOrderModal = useCallback(
+    (order: WorkOrderView) => {
+      resetEvidencePhotos();
+      setSelectedOrder(order);
+      setCameraStep(order.reportStatus === 'EN_PROCESO' ? 'timer' : 'closed');
+    },
+    [resetEvidencePhotos],
+  );
+
+  const openStartBeforeFlow = () => {
+    resetEvidencePhotos();
+    setCameraStep('start-before');
+  };
+
+  const startAttentionWithBeforeFile = async (fileToUpload: File) => {
+    if (!selectedOrder) return;
     setActionLoading(true);
     try {
-      await apiFetch(`/work-orders/${order.id}/start`, {
-        method: 'POST',
-        body: JSON.stringify({}),
+      const latestCoords = await getLatestCoords();
+      setUserCoords(latestCoords);
+
+      const beforeUploaded = await uploadEvidenceFile(fileToUpload, {
+        folio: selectedOrder.folio,
+        stage: 'antes',
       });
-      showToast('Atención en campo iniciada (En proceso)');
-      await loadData();
+
+      await apiFetch(`/work-orders/${selectedOrder.id}/start`, {
+        method: 'POST',
+        body: JSON.stringify({
+          beforeImageUrl: beforeUploaded.url,
+          lat: latestCoords.lat,
+          lng: latestCoords.lng,
+        }),
+      });
+      const startedTs = Date.now();
+      persistStartedAt({ ...startedAtMap, [selectedOrder.id]: startedTs });
+      setNowTs(startedTs);
+      showToast('Atención iniciada · Cronómetro en marcha');
+      await loadData(latestCoords, sortMode);
       setSelectedOrder((prev) =>
-        prev && prev.id === order.id
-          ? { ...prev, reportStatus: 'EN_PROCESO', workOrderStatus: 'EN_SITIO' }
+        prev && prev.id === selectedOrder.id
+          ? {
+              ...prev,
+              reportStatus: 'EN_PROCESO',
+              workOrderStatus: 'EN_SITIO',
+              startedAt: new Date(startedTs).toISOString(),
+              beforeImageUrl: beforeUploaded.url,
+            }
           : prev,
       );
+      setCameraStep('timer');
     } catch (err) {
       const msg =
         err instanceof ApiError ? err.message : 'No se pudo iniciar atención.';
@@ -222,81 +321,56 @@ export default function DashboardTecnicosPage() {
     }
   };
 
-  const openLiveCamera = async () => {
-    setCapturedDataUrl(null);
-    setCameraStep('live');
-    stopCameraStream();
+  const openEvidenceFlow = () => {
+    setAfterFile(null);
+    setAfterPreview(null);
+    setAfterName('');
+    setCameraStep('evidence');
+  };
+
+  const handleEvidenceFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    stage: 'before' | 'after',
+    fromMobileCameraCapture = false,
+  ) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
     try {
-      if (
-        typeof navigator === 'undefined' ||
-        !navigator.mediaDevices?.getUserMedia
-      ) {
-        setCameraStep('denied');
-        return;
+      await validateMobileCameraMetadata(rawFile, { fromMobileCameraCapture });
+      const compressed = await compressImageToWebP(rawFile);
+      const label = `${compressed.file.name} · ${compressed.sizeLabel}`;
+      if (stage === 'before') {
+        setBeforeFile(compressed.file);
+        setBeforePreview(compressed.previewUrl);
+        setBeforeName(label);
+        await startAttentionWithBeforeFile(compressed.file);
+      } else {
+        setAfterFile(compressed.file);
+        setAfterPreview(compressed.previewUrl);
+        setAfterName(label);
       }
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-        audio: false,
+    } catch (err) {
+      e.target.value = '';
+      const msg =
+        err instanceof Error ? err.message : 'Error al procesar imagen.';
+      setAlertState({
+        open: true,
+        type: 'error',
+        title: 'Fotografía no válida',
+        message: msg,
       });
-      streamRef.current = stream;
-
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play().catch(() => undefined);
-        }
-      }, 100);
-    } catch {
-      setCameraStep('denied');
     }
   };
 
-  const capturePhotoFromVideo = () => {
-    if (!videoRef.current) return;
-    const video = videoRef.current;
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 1280;
-    canvas.height = video.videoHeight || 720;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-    setCapturedDataUrl(dataUrl);
-    stopCameraStream();
-    setCameraStep('review');
-  };
-
   const handleConfirmResolution = async () => {
-    if (!selectedOrder || !capturedDataUrl) return;
+    if (!selectedOrder || !afterFile) return;
     setActionLoading(true);
     try {
-      // Refresh latest GPS before sending
-      const latestCoords = await new Promise<{ lat: number; lng: number }>(
-        (resolve) => {
-          if (typeof navigator !== 'undefined' && navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-              (pos) =>
-                resolve({
-                  lat: pos.coords.latitude,
-                  lng: pos.coords.longitude,
-                }),
-              () => resolve(userCoords),
-              { enableHighAccuracy: true, timeout: 6000 },
-            );
-          } else {
-            resolve(userCoords);
-          }
-        },
-      );
+      const latestCoords = await getLatestCoords();
       setUserCoords(latestCoords);
 
-      const webpFile = await dataUrlToWebpFile(
-        capturedDataUrl,
-        `cierre-${selectedOrder.folio}.webp`,
-      );
-      const uploaded = await uploadEvidenceFile(webpFile, {
+      const afterUploaded = await uploadEvidenceFile(afterFile, {
         folio: selectedOrder.folio,
         stage: 'despues',
       });
@@ -304,13 +378,17 @@ export default function DashboardTecnicosPage() {
       await apiFetch(`/work-orders/${selectedOrder.id}/resolve`, {
         method: 'POST',
         body: JSON.stringify({
-          imageUrl: uploaded.url,
+          imageUrl: afterUploaded.url,
           lat: latestCoords.lat,
           lng: latestCoords.lng,
           captureSource: 'CAMERA',
           fieldNotes: fieldNotes.trim() || undefined,
         }),
       });
+
+      const remaining = { ...startedAtMap };
+      delete remaining[selectedOrder.id];
+      persistStartedAt(remaining);
 
       setCameraStep('resolved');
       await loadData(latestCoords, sortMode);
@@ -546,7 +624,7 @@ export default function DashboardTecnicosPage() {
                 {criticalOrder && (
                   <button
                     type="button"
-                    onClick={() => setSelectedOrder(criticalOrder)}
+                    onClick={() => openOrderModal(criticalOrder)}
                     className="text-left bg-[#fdeef0] border border-[#f5c6cb] rounded-[12px] p-4 flex flex-col gap-2 cursor-pointer hover:bg-[#fbdce0] transition-colors"
                   >
                     <div className="flex items-center gap-2 text-[#be313b]">
@@ -607,7 +685,7 @@ export default function DashboardTecnicosPage() {
                     }))}
                     onMarkerClick={(id) => {
                       const found = pendingOrders.find((o) => o.id === id);
-                      if (found) setSelectedOrder(found);
+                      if (found) openOrderModal(found);
                     }}
                   />
                 </div>
@@ -711,10 +789,7 @@ export default function DashboardTecnicosPage() {
                             </span>
                             <button
                               type="button"
-                              onClick={() => {
-                                setCameraStep('closed');
-                                setSelectedOrder(rep);
-                              }}
+                              onClick={() => openOrderModal(rep)}
                               className="font-semibold text-[13px] text-[#155ead] hover:underline cursor-pointer"
                             >
                               Ver detalle →
@@ -770,10 +845,7 @@ export default function DashboardTecnicosPage() {
                     </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        setCameraStep('closed');
-                        setSelectedOrder(rep);
-                      }}
+                      onClick={() => openOrderModal(rep)}
                       className="text-[12px] font-semibold text-[#155ead] hover:underline text-left pt-2 border-t border-slate-100 cursor-pointer"
                     >
                       Ver evidencia de cierre →
@@ -919,7 +991,7 @@ export default function DashboardTecnicosPage() {
               <button
                 type="button"
                 onClick={() => {
-                  stopCameraStream();
+                  resetEvidencePhotos();
                   setCameraStep('closed');
                   setSelectedOrder(null);
                 }}
@@ -986,158 +1058,281 @@ export default function DashboardTecnicosPage() {
                 </a>
 
                 {selectedOrder.reportStatus !== 'RESUELTO' ? (
-                  <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-slate-100">
-                    {selectedOrder.reportStatus === 'ASIGNADO' && (
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={() => handleStartAttention(selectedOrder)}
-                        className="flex-1 py-3 px-4 rounded-[12px] bg-[#155ead] hover:bg-[#0f4a8a] text-white font-semibold text-[13px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                      >
-                        <Wrench className="size-4" />
-                        <span>Iniciar atención</span>
-                      </button>
+                  <div className="flex flex-col gap-2.5 pt-2 border-t border-slate-100">
+                    {selectedOrder.reportStatus === 'ASIGNADO' ? (
+                      <>
+                        <p className="text-[11px] text-[#5e7085]">
+                          Paso 1 de 3 · Al iniciar atención deberás subir una
+                          foto del Antes (cómo se encuentra la incidencia).
+                        </p>
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={openStartBeforeFlow}
+                          className="w-full py-3 px-4 rounded-[12px] bg-[#155ead] hover:bg-[#0f4a8a] text-white font-semibold text-[13px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                          <Wrench className="size-4" />
+                          <span>Iniciar atención</span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <div className="bg-[#edf5ff] border border-[#bfdbfe] rounded-[12px] px-4 py-3 flex items-center justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <Clock className="size-5 text-[#155ead] shrink-0" />
+                            <div>
+                              <p className="text-[11px] font-bold uppercase tracking-wide text-[#155ead]">
+                                Atención en curso
+                              </p>
+                              <p className="text-[11px] text-[#5e7085]">
+                                Tiempo transcurrido desde inicio
+                              </p>
+                            </div>
+                          </div>
+                          <span className="font-mono text-lg font-extrabold text-[#0e315a] tabular-nums">
+                            {formatElapsedDuration(
+                              nowTs -
+                                (selectedOrder.startedAt
+                                  ? new Date(selectedOrder.startedAt).getTime()
+                                  : (startedAtMap[selectedOrder.id] ??
+                                    new Date(
+                                      selectedOrder.assignedAt,
+                                    ).getTime())),
+                            )}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={openEvidenceFlow}
+                          className="w-full py-3 px-4 rounded-[12px] bg-[#18734a] hover:bg-[#135c3b] text-white font-semibold text-[13px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                          <Camera className="size-4" />
+                          <span>Finalizar atención</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2.5">
+                    {typeof selectedOrder.durationSeconds === 'number' && (
+                      <div className="bg-[#e9f7ef] border border-[#bbf7d0] rounded-[12px] px-4 py-2.5 flex items-center justify-between text-xs">
+                        <span className="font-semibold text-[#18734a]">
+                          Tiempo total de reparación
+                        </span>
+                        <span className="font-mono font-bold text-[#0e315a]">
+                          {formatElapsedDuration(
+                            selectedOrder.durationSeconds * 1000,
+                          )}
+                        </span>
+                      </div>
                     )}
                     <button
                       type="button"
-                      disabled={actionLoading}
-                      onClick={() => void openLiveCamera()}
-                      className="flex-1 py-3 px-4 rounded-[12px] bg-[#18734a] hover:bg-[#135c3b] text-white font-semibold text-[13px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                      onClick={() => setSelectedOrder(null)}
+                      className="w-full py-2.5 rounded-[12px] bg-slate-100 hover:bg-slate-200 text-[#172b43] font-semibold text-[13px] cursor-pointer"
                     >
-                      <Camera className="size-4" />
-                      <span>Finalizar con evidencia</span>
+                      Cerrar
                     </button>
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedOrder(null)}
-                    className="w-full py-2.5 rounded-[12px] bg-slate-100 hover:bg-slate-200 text-[#172b43] font-semibold text-[13px] cursor-pointer"
-                  >
-                    Cerrar
-                  </button>
                 )}
               </>
             )}
 
-            {/* Estado: Cámara en vivo (bloquea galería local) */}
-            {cameraStep === 'live' && (
-              <div className="flex flex-col gap-3">
-                <div className="bg-[#0e315a] text-white rounded-xl p-3 text-xs flex items-center gap-2">
-                  <ShieldCheck className="size-4 text-emerald-400 shrink-0" />
-                  <span>
-                    Captura obligatoria en tiempo real (galería local bloqueada).
-                  </span>
+            {/* Estado: Paso 1 — Foto del Antes al iniciar atención */}
+            {cameraStep === 'start-before' && (
+              <div className="flex flex-col gap-4">
+                <div className="bg-[#f3f6fa] border border-[#dce4ed] rounded-xl p-4 text-xs text-[#0e315a]">
+                  <p className="font-bold text-sm">
+                    Debe subir una foto del antes
+                  </p>
+                  <p className="text-[#5e7085] mt-1">
+                    Sube una fotografía de cómo está el problema actualmente
+                    (tomada con cámara o elegida de tu galería). Al validarla,
+                    iniciará automáticamente el cronómetro de atención.
+                  </p>
                 </div>
-                <div className="relative rounded-2xl overflow-hidden bg-black aspect-[4/3]">
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    autoPlay
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="flex gap-2">
+
+                {beforePreview && (
+                  <div className="relative rounded-xl overflow-hidden border border-[#dce4ed] h-44 bg-slate-100">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={beforePreview}
+                      alt="Evidencia del antes"
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-2 left-2 bg-black/70 text-white text-[10px] px-2 py-0.5 rounded">
+                      {beforeName || 'Foto del Antes lista'}
+                    </span>
+                  </div>
+                )}
+
+                <input
+                  ref={beforeCameraInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                  disabled={actionLoading}
+                  onChange={(e) =>
+                    void handleEvidenceFileChange(e, 'before', true)
+                  }
+                  className="hidden"
+                />
+                <input
+                  ref={beforeInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={actionLoading}
+                  onChange={(e) =>
+                    void handleEvidenceFileChange(e, 'before', false)
+                  }
+                  className="hidden"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      stopCameraStream();
-                      setCameraStep('closed');
-                    }}
-                    className="px-4 py-3 rounded-xl border border-[#dce4ed] text-xs font-semibold text-[#5e7085] cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={capturePhotoFromVideo}
-                    className="flex-1 py-3 rounded-xl bg-[#155ead] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={actionLoading}
+                    onClick={() => beforeCameraInputRef.current?.click()}
+                    className="w-full py-3.5 px-4 rounded-xl bg-[#155ead] hover:bg-[#0f4a8a] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                   >
                     <Camera className="size-4" />
-                    <span>Tomar fotografía</span>
+                    <span>
+                      {actionLoading
+                        ? 'Validando y subiendo...'
+                        : 'Tomar foto'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={() => beforeInputRef.current?.click()}
+                    className="w-full py-3.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-dashed border-[#9bbce0] text-[#155ead] font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    <Upload className="size-4" />
+                    <span>Elegir de galería</span>
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={actionLoading}
+                  onClick={() => {
+                    resetEvidencePhotos();
+                    setCameraStep('closed');
+                  }}
+                  className="w-full py-2.5 rounded-xl border border-[#dce4ed] text-xs font-semibold text-[#5e7085] cursor-pointer disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
               </div>
             )}
 
-            {/* Estado: Permiso de cámara denegado (Figma 27:4010) */}
-            {cameraStep === 'denied' && (
-              <div className="bg-[#fdeef0] border border-[#f5c6cb] rounded-2xl p-6 flex flex-col items-center text-center gap-3">
-                <ShieldAlert className="size-10 text-[#be313b]" />
-                <h3 className="font-bold text-base text-[#172b43]">
-                  Permiso de cámara requerido
-                </h3>
-                <p className="text-xs text-[#5e7085] leading-relaxed">
-                  Por auditoría técnica, la plataforma bloquea la carga desde
-                  galería local. Habilita el permiso de cámara en tu navegador y
-                  vuelve a intentarlo.
-                </p>
-                <div className="flex gap-2 w-full pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setCameraStep('closed')}
-                    className="flex-1 py-2.5 rounded-xl border border-[#dce4ed] bg-white text-xs font-semibold cursor-pointer"
-                  >
-                    Volver al detalle
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void openLiveCamera()}
-                    className="flex-1 py-2.5 rounded-xl bg-[#155ead] text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Reintentar cámara
-                  </button>
+            {/* Estado: Paso 2 — Cronómetro en vivo */}
+            {cameraStep === 'timer' && (
+              <div className="flex flex-col gap-5 py-2">
+                <div className="bg-[#0e315a] text-white rounded-2xl p-6 flex flex-col items-center text-center gap-2">
+                  <div className="size-12 rounded-full bg-white/10 flex items-center justify-center mb-1">
+                    <Clock className="size-6 text-emerald-400" />
+                  </div>
+                  <p className="text-[11px] uppercase tracking-widest text-[#afcef0] font-semibold">
+                    Atención en curso · Cronómetro
+                  </p>
+                  <p className="font-mono text-4xl font-extrabold tracking-wider tabular-nums">
+                    {formatElapsedDuration(
+                      nowTs -
+                        (selectedOrder.startedAt
+                          ? new Date(selectedOrder.startedAt).getTime()
+                          : (startedAtMap[selectedOrder.id] ??
+                            new Date(selectedOrder.assignedAt).getTime())),
+                    )}
+                  </p>
+                  <p className="text-xs text-[#c5d9ed] mt-1">
+                    Foto del Antes registrada. Al concluir la reparación,
+                    presiona Finalizar.
+                  </p>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={actionLoading}
+                  onClick={openEvidenceFlow}
+                  className="w-full py-3.5 px-4 rounded-xl bg-[#18734a] hover:bg-[#135c3b] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  <CheckCircle2 className="size-4" />
+                  <span>Finalizar</span>
+                </button>
               </div>
             )}
 
-            {/* Estado: Revisión de captura (Figma 27:3852) */}
-            {cameraStep === 'review' && capturedDataUrl && (
-              <div className="flex flex-col gap-3">
-                <p className="text-xs font-bold uppercase text-[#155ead]">
-                  Revisión de captura
-                </p>
-                <div className="rounded-2xl overflow-hidden border border-[#dce4ed] aspect-[4/3] bg-slate-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={capturedDataUrl}
-                    alt="Captura de reparación"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void openLiveCamera()}
-                    className="flex-1 py-3 rounded-xl border border-[#dce4ed] text-xs font-semibold text-[#155ead] cursor-pointer"
-                  >
-                    Volver a tomar foto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCameraStep('confirm')}
-                    className="flex-1 py-3 rounded-xl bg-[#155ead] text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Aceptar fotografía
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Estado: Cierre con evidencia (Figma 27:3894) */}
-            {cameraStep === 'confirm' && capturedDataUrl && (
+            {/* Estado: Paso 3 — Foto del Después para finalizar trabajo */}
+            {cameraStep === 'evidence' && (
               <div className="flex flex-col gap-4">
-                <p className="text-xs font-bold uppercase text-[#155ead]">
-                  Cierre · Revisión final
-                </p>
-                <div className="rounded-2xl overflow-hidden border border-[#dce4ed] h-40 bg-slate-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={capturedDataUrl}
-                    alt="Evidencia final"
-                    className="w-full h-full object-cover"
+                <div className="bg-[#f3f6fa] border border-[#dce4ed] rounded-xl p-3 text-xs text-[#0e315a]">
+                  <p className="font-bold">
+                    Paso final · Fotografía del Después (obligatoria)
+                  </p>
+                  <p className="text-[#5e7085] mt-0.5">
+                    Sube una foto de cómo quedó ya reparada la incidencia. Se
+                    validarán los metadatos de tu celular Android o iOS para
+                    pasar el ticket a Resuelto.
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {afterPreview ? (
+                    <div className="relative rounded-xl overflow-hidden border border-emerald-200 h-44 bg-slate-100">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={afterPreview}
+                        alt="Evidencia del después"
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute bottom-2 left-2 bg-emerald-700/85 text-white text-[10px] px-2 py-0.5 rounded">
+                        {afterName || 'Foto del Después lista'}
+                      </span>
+                    </div>
+                  ) : null}
+                  <input
+                    ref={afterCameraInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    capture="environment"
+                    onChange={(e) =>
+                      void handleEvidenceFileChange(e, 'after', true)
+                    }
+                    className="hidden"
                   />
+                  <input
+                    ref={afterInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) =>
+                      void handleEvidenceFileChange(e, 'after', false)
+                    }
+                    className="hidden"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => afterCameraInputRef.current?.click()}
+                      className="w-full bg-[#18734a] hover:bg-[#135c3b] text-white rounded-xl px-4 py-3.5 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4 shrink-0" />
+                      <span className="text-xs font-bold">
+                        {afterPreview ? 'Tomar otra foto' : 'Tomar foto'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => afterInputRef.current?.click()}
+                      className="w-full bg-white hover:bg-slate-50 border border-dashed border-[#9bbce0] rounded-xl px-4 py-3.5 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4 text-[#18734a] shrink-0" />
+                      <span className="text-xs font-bold text-[#18734a]">
+                        Elegir de galería
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="bg-[#f3f6fa] rounded-xl p-3 text-xs space-y-1">
@@ -1152,8 +1347,8 @@ export default function DashboardTecnicosPage() {
                     m
                   </p>
                   <p className="text-[#5e7085]">
-                    Al enviar, el servidor verificará el perímetro GPS en
-                    PostGIS y notificará al ciudadano por correo (Resend).
+                    Al finalizar, se validará el perímetro GPS y el ticket
+                    pasará a estado Resuelto.
                   </p>
                 </div>
 
@@ -1173,20 +1368,20 @@ export default function DashboardTecnicosPage() {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setCameraStep('review')}
+                    onClick={() => setCameraStep('timer')}
                     className="px-4 py-3 rounded-xl border border-[#dce4ed] text-xs font-semibold text-[#5e7085] cursor-pointer"
                   >
                     Atrás
                   </button>
                   <button
                     type="button"
-                    disabled={actionLoading}
+                    disabled={actionLoading || !afterFile}
                     onClick={() => void handleConfirmResolution()}
-                    className="flex-1 py-3 rounded-xl bg-[#18734a] hover:bg-[#135c3b] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                    className="flex-1 py-3 rounded-xl bg-[#18734a] hover:bg-[#135c3b] text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
                   >
                     {actionLoading
-                      ? 'Validando y enviando...'
-                      : 'Enviar como resuelto'}
+                      ? 'Validando y finalizando...'
+                      : 'Finalizar'}
                   </button>
                 </div>
               </div>

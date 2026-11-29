@@ -1,6 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import {
+  isInstitutionalRole,
+  normalizeRoleName,
+  UserRole,
+} from '../auth/constants/roles.constants';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { NotificationEntity } from './entities/notification.entity';
 import {
@@ -16,6 +21,7 @@ export interface CreateNotificationInput {
   title: string;
   message: string;
   type?: string;
+  skipEmail?: boolean;
 }
 
 export interface NotificationItemView {
@@ -42,14 +48,84 @@ interface NotificationQueryRow {
   created_at: Date;
 }
 
+interface RecipientUserRow {
+  email: string;
+  first_name: string;
+  last_name: string;
+  is_active: boolean;
+  role_name: string;
+}
+
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     @InjectRepository(NotificationEntity)
     private readonly notificationsRepo: Repository<NotificationEntity>,
     private readonly resendService: ResendService,
   ) {}
+
+  private isEligibleCitizenRole(roleName?: string | null): boolean {
+    if (!roleName) return false;
+    const canonical = normalizeRoleName(roleName);
+    return canonical === UserRole.CITIZEN && !isInstitutionalRole(roleName);
+  }
+
+  private async resolveCitizenRecipientById(
+    userId: string,
+  ): Promise<{ email: string; fullName: string } | null> {
+    try {
+      const rows = await this.dataSource.query<RecipientUserRow[]>(
+        `
+        SELECT u.email, u.first_name, u.last_name, u.is_active, r.name AS role_name
+        FROM users u
+        INNER JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1::uuid
+        LIMIT 1
+        `,
+        [userId],
+      );
+      const row = rows[0];
+      if (!row || !row.is_active || !row.email) return null;
+      if (!this.isEligibleCitizenRole(row.role_name)) return null;
+      return {
+        email: row.email,
+        fullName: `${row.first_name} ${row.last_name}`.trim(),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error desconocido';
+      this.logger.warn(
+        `No se pudo verificar destinatario para notificación (${userId}): ${msg}`,
+      );
+      return null;
+    }
+  }
+
+  private async isCitizenEmailAllowed(email: string): Promise<boolean> {
+    try {
+      const rows = await this.dataSource.query<Pick<RecipientUserRow, 'role_name' | 'is_active'>[]>(
+        `
+        SELECT u.is_active, r.name AS role_name
+        FROM users u
+        INNER JOIN roles r ON r.id = u.role_id
+        WHERE LOWER(u.email) = LOWER($1)
+        LIMIT 1
+        `,
+        [email.trim()],
+      );
+      const row = rows[0];
+      if (!row || !row.is_active) return false;
+      return this.isEligibleCitizenRole(row.role_name);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error desconocido';
+      this.logger.warn(
+        `No se pudo verificar rol del correo ${email}: ${msg}`,
+      );
+      return false;
+    }
+  }
 
   async createInApp(
     input: CreateNotificationInput,
@@ -63,7 +139,24 @@ export class NotificationsService {
       type: input.type ?? 'INFO',
       isRead: false,
     });
-    return this.notificationsRepo.save(entity);
+    const saved = await this.notificationsRepo.save(entity);
+
+    // Envío espejo por correo únicamente a usuarios normales (ROLE_CITIZEN)
+    if (input.userId && !input.skipEmail) {
+      const citizen = await this.resolveCitizenRecipientById(input.userId);
+      if (citizen) {
+        const emailPayload = NotificationFactory.buildGenericEmail({
+          recipientEmail: citizen.email,
+          recipientName: citizen.fullName,
+          title: input.title,
+          message: input.message,
+          frontendUrl: this.resendService.getFrontendUrl(),
+        });
+        await this.resendService.sendEmail(emailPayload);
+      }
+    }
+
+    return saved;
   }
 
   async sendEventEmail(
@@ -71,6 +164,7 @@ export class NotificationsService {
     data: {
       recipientEmail?: string | null;
       recipientName?: string;
+      recipientRole?: string;
       folio?: string;
       categoryName?: string;
       departmentName?: string;
@@ -84,6 +178,18 @@ export class NotificationsService {
     },
   ): Promise<void> {
     if (!data.recipientEmail) return;
+
+    const allowed = data.recipientRole
+      ? this.isEligibleCitizenRole(data.recipientRole)
+      : await this.isCitizenEmailAllowed(data.recipientEmail);
+
+    if (!allowed) {
+      this.logger.debug(
+        `Correo omitido (${eventType}) para ${data.recipientEmail}: solo aplica a usuarios ciudadanos.`,
+      );
+      return;
+    }
+
     const emailPayload = NotificationFactory.buildEmail({
       eventType,
       recipientEmail: data.recipientEmail,

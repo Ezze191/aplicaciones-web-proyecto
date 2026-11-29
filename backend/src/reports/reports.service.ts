@@ -380,11 +380,13 @@ export class ReportsService {
         title: `Folio ${folio} registrado`,
         message: `Tu reporte fue canalizado a ${department.name}.`,
         type: 'REPORT_CREATED',
+        skipEmail: true,
       });
 
       await this.notificationsService.sendEventEmail('REPORT_CREATED', {
         recipientEmail: user.email,
         recipientName: `${user.firstName} ${user.lastName}`,
+        recipientRole: user.role,
         folio,
         categoryName: category.name,
         departmentName: department.name,
@@ -881,6 +883,7 @@ export class ReportsService {
         title: `Folio ${report.folio} asignado`,
         message: `Tu reporte fue asignado a ${crew.name}.`,
         type: 'REPORT_ASSIGNED',
+        skipEmail: Boolean(report.citizen?.email),
       });
     }
 
@@ -953,6 +956,7 @@ export class ReportsService {
         title: `Folio ${report.folio} rechazado`,
         message: dto.reason.trim(),
         type: 'REPORT_REJECTED',
+        skipEmail: Boolean(report.citizen?.email),
       });
     }
 

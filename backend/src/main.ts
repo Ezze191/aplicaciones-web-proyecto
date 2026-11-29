@@ -34,7 +34,7 @@ async function bootstrap() {
     });
 
     const swaggerConfig = new DocumentBuilder()
-      .setTitle('S.I.U Torreón Alerta API')
+      .setTitle('S.I.U API')
       .setDescription(
         'API RESTful para la Plataforma Municipal de Reportes Ciudadanos e Incidencias Urbanas.',
       )

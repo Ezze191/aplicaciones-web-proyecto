@@ -666,7 +666,7 @@ function LoginPageContent() {
 
         {/* Pie institucional */}
         <footer className="flex flex-col sm:flex-row items-center justify-between gap-2 text-[#5e7085] text-[11px] w-full">
-          <span>S.I.U Torreón Alerta · Plataforma Municipal de Incidencias Urbanas</span>
+          <span>S.I.U · Sistema de Incidencias Urbanas</span>
           <span className="text-center">
             Aviso de privacidad · Datos abiertos ODbL · Accesibilidad WCAG 2.1 AA
           </span>

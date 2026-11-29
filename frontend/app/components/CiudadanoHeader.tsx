@@ -38,8 +38,9 @@ export function CiudadanoHeader({ userOverride }: CiudadanoHeaderProps) {
     setUser(stored);
   }, [userOverride]);
 
-  const handleLogout = async () => {
-    await logoutSession();
+  const handleLogout = () => {
+    setMenuOpen(false);
+    void logoutSession();
     router.replace('/auth/login');
   };
 
@@ -50,7 +51,7 @@ export function CiudadanoHeader({ userOverride }: CiudadanoHeaderProps) {
   ];
 
   return (
-    <header className="bg-[#0e315a] text-white w-full shrink-0 border-b border-white/10 sticky top-0 z-30 shadow-md">
+    <header className="bg-[#0e315a] text-white w-full shrink-0 border-b border-white/10 sticky top-0 z-40 shadow-md">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 h-16 sm:h-[76px] flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <button
@@ -180,7 +181,7 @@ export function CiudadanoHeader({ userOverride }: CiudadanoHeaderProps) {
             );
           })}
           <Link
-            href="/auth/login#rastreo"
+            href={user ? '/mis-reportes' : '/auth/login#rastreo'}
             onClick={() => setMenuOpen(false)}
             className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-semibold text-white/90 hover:bg-white/10"
           >

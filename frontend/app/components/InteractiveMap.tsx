@@ -978,7 +978,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
   return (
     <div
-      className={`relative w-full ${heightClass} rounded-[16px] overflow-hidden border border-[#dce4ed] bg-[#e9eef0]`}
+      className={`relative isolate z-0 w-full ${heightClass} rounded-[16px] overflow-hidden border border-[#dce4ed] bg-[#e9eef0]`}
     >
       <div ref={containerRef} className="w-full h-full z-0" />
 

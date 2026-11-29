@@ -31,6 +31,9 @@ interface CrewOrderRow {
   order_folio: string;
   work_order_status: string;
   assigned_at: Date;
+  started_at: Date | null;
+  completed_at: Date | null;
+  duration_seconds: number | null;
   sla_deadline: Date;
   field_notes: string | null;
   crew_id: string;
@@ -90,6 +93,9 @@ export class WorkOrdersService {
         wo.order_folio,
         wo.status AS work_order_status,
         wo.assigned_at,
+        wo.started_at,
+        wo.completed_at,
+        wo.duration_seconds,
         wo.sla_deadline,
         wo.field_notes,
         fc.id AS crew_id,
@@ -164,6 +170,12 @@ export class WorkOrdersService {
         orderFolio: row.order_folio,
         workOrderStatus: row.work_order_status,
         assignedAt: row.assigned_at,
+        startedAt: row.started_at,
+        completedAt: row.completed_at,
+        durationSeconds:
+          row.duration_seconds !== null && row.duration_seconds !== undefined
+            ? Number(row.duration_seconds)
+            : null,
         slaDeadline: row.sla_deadline,
         fieldNotes: row.field_notes,
         crewId: row.crew_id,
@@ -231,8 +243,25 @@ export class WorkOrdersService {
     const prevStatus = workOrder.report.currentStatus;
 
     await this.dataSource.transaction(async (manager) => {
+      if (dto.beforeImageUrl?.trim()) {
+        const lng = typeof dto.lng === 'number' ? dto.lng : 0;
+        const lat = typeof dto.lat === 'number' ? dto.lat : 0;
+        await manager.query(
+          `
+          INSERT INTO photographic_evidences (report_id, stage, image_url, capture_coords)
+          VALUES ($1, 'ANTES', $2, ST_SetSRID(ST_MakePoint($3, $4), 4326))
+          `,
+          [workOrder.reportId, dto.beforeImageUrl.trim(), lng, lat],
+        );
+      }
+
       await manager.query(
-        `UPDATE work_orders SET status = 'EN_SITIO' WHERE id = $1`,
+        `
+        UPDATE work_orders
+        SET status = 'EN_SITIO',
+            started_at = COALESCE(started_at, NOW())
+        WHERE id = $1
+        `,
         [workOrder.id],
       );
       await manager.query(
@@ -261,6 +290,7 @@ export class WorkOrdersService {
         title: `En reparación · ${workOrder.report.folio}`,
         message: `${workOrder.crew?.name ?? 'La cuadrilla'} ya se encuentra trabajando en el sitio.`,
         type: 'REPORT_IN_PROCESS',
+        skipEmail: Boolean(workOrder.report.citizen?.email),
       });
     }
 
@@ -346,6 +376,16 @@ export class WorkOrdersService {
       `Cierre técnico auditado en sitio (${distanceMeters} m del punto reportado).`;
 
     await this.dataSource.transaction(async (manager) => {
+      if (dto.beforeImageUrl?.trim()) {
+        await manager.query(
+          `
+          INSERT INTO photographic_evidences (report_id, stage, image_url, capture_coords)
+          VALUES ($1, 'ANTES', $2, ST_SetSRID(ST_MakePoint($3, $4), 4326))
+          `,
+          [workOrder.reportId, dto.beforeImageUrl.trim(), dto.lng, dto.lat],
+        );
+      }
+
       await manager.query(
         `
         INSERT INTO photographic_evidences (report_id, stage, image_url, capture_coords)
@@ -358,6 +398,11 @@ export class WorkOrdersService {
         `
         UPDATE work_orders
         SET status = 'FINALIZADA',
+            completed_at = NOW(),
+            duration_seconds = GREATEST(
+              0,
+              FLOOR(EXTRACT(EPOCH FROM (NOW() - COALESCE(started_at, assigned_at))))::int
+            ),
             field_notes = COALESCE($1, field_notes)
         WHERE id = $2
         `,
@@ -391,6 +436,7 @@ export class WorkOrdersService {
         message:
           'Tu reporte fue atendido y cerrado con evidencia fotográfica en sitio.',
         type: 'REPORT_RESOLVED',
+        skipEmail: Boolean(workOrder.report.citizen?.email),
       });
     }
 
@@ -410,6 +456,7 @@ export class WorkOrdersService {
         address: workOrder.report.addressReference,
         crewName: workOrder.crew?.name,
         notes: notesText,
+        beforePhotoUrl: dto.beforeImageUrl?.trim(),
         afterPhotoUrl: dto.imageUrl.trim(),
       });
     }

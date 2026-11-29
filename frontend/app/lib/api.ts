@@ -154,6 +154,9 @@ export interface WorkOrderView {
   orderFolio: string;
   workOrderStatus: string;
   assignedAt: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  durationSeconds?: number | null;
   slaDeadline: string;
   fieldNotes: string | null;
   crewId: string;

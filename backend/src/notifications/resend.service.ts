@@ -20,7 +20,7 @@ export class ResendService {
     this.fromEmail =
       this.configService
         .get<string>('RESEND_FROM_EMAIL')
-        ?.trim() || 'Torreón Alerta <onboarding@resend.dev>';
+        ?.trim() || 'S.I.U <onboarding@resend.dev>';
     this.frontendUrl =
       this.configService.get<string>('FRONTEND_URL')?.trim() ||
       'http://localhost:3001';

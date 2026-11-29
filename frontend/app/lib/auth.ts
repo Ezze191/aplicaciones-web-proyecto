@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   apiFetch,
   AuthUser,
+  getBackendUrl,
   SESSION_EXPIRES_AT_KEY,
   TOKEN_STORAGE_KEY,
   USER_STORAGE_KEY,
@@ -130,12 +131,22 @@ export function getRedirectForRole(role: AuthUser['role']): string {
 }
 
 export async function logoutSession(): Promise<void> {
+  const token =
+    typeof window !== 'undefined'
+      ? localStorage.getItem(TOKEN_STORAGE_KEY)
+      : null;
+  clearSession();
+  if (!token) return;
   try {
-    await apiFetch('/auth/logout', { method: 'POST', skipAuthRedirect: true });
+    await fetch(`${getBackendUrl()}/auth/logout`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      keepalive: true,
+    });
   } catch {
     // Ignore network failures during logout
-  } finally {
-    clearSession();
   }
 }
 
@@ -189,6 +200,7 @@ export function useRequireAuth(allowedRoles?: AuthUser['role'][]) {
             ? prev
             : cached,
         );
+        setLoading(false);
       }
 
       try {

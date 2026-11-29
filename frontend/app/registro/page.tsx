@@ -250,7 +250,7 @@ export default function RegisterPage() {
               Crear cuenta ciudadana
             </h2>
             <p className="text-sm text-[#5e7085] mt-1">
-              Ingresa tus datos personales para acceder a la plataforma Torreón Alerta.
+              Ingresa tus datos personales para acceder a la plataforma S.I.U.
             </p>
           </div>
 

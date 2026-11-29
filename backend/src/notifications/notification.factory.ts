@@ -25,11 +25,37 @@ export interface NotificationTemplateInput {
   frontendUrl: string;
 }
 
+export interface GenericNotificationEmailInput {
+  recipientEmail: string;
+  recipientName?: string;
+  title: string;
+  message: string;
+  frontendUrl: string;
+}
+
 /**
  * Patrón Creacional Factory Method para la generación uniforme de notificaciones
  * por correo transaccional (Resend) y avisos internos de la plataforma.
  */
 export class NotificationFactory {
+  static buildGenericEmail(input: GenericNotificationEmailInput): EmailPayload {
+    const greeting = input.recipientName
+      ? `Hola, <strong>${this.escapeHtml(input.recipientName)}</strong>:`
+      : 'Estimado(a) ciudadano(a):';
+
+    return {
+      to: input.recipientEmail,
+      subject: `[S.I.U Torreón] ${input.title}`,
+      html: this.wrapLayout(
+        input.title,
+        `<p>${greeting}</p>
+         <p>Tienes una nueva notificación en la plataforma <strong>S.I.U</strong>:</p>
+         ${this.infoBox([this.escapeHtml(input.message)])}
+         <p><a href="${input.frontendUrl}" style="${this.btnStyle()}">Ir a S.I.U</a></p>`,
+      ),
+    };
+  }
+
   static buildEmail(input: NotificationTemplateInput): EmailPayload {
     const greeting = input.recipientName
       ? `Hola, <strong>${this.escapeHtml(input.recipientName)}</strong>:`
@@ -44,7 +70,7 @@ export class NotificationFactory {
           to: input.recipientEmail,
           subject: `[S.I.U Torreón] Reporte recibido · Folio ${input.folio}`,
           html: this.wrapLayout(
-            'Reporte registrado en Torreón Alerta',
+            'Reporte registrado en S.I.U',
             `<p>${greeting}</p>
              <p>Tu reporte ciudadano ha sido recibido y geo-validado correctamente.</p>
              ${this.infoBox([
@@ -136,7 +162,7 @@ export class NotificationFactory {
           html: this.wrapLayout(
             'Código de recuperación de contraseña',
             `<p>${greeting}</p>
-             <p>Recibimos una solicitud para restablecer tu contraseña en la plataforma <strong>S.I.U Torreón Alerta</strong>.</p>
+             <p>Recibimos una solicitud para restablecer tu contraseña en la plataforma <strong>S.I.U</strong>.</p>
              <div style="background:#edf5ff;border:1px solid #bfdbfe;border-radius:12px;padding:16px;text-align:center;margin:16px 0;">
                <span style="font-size:11px;text-transform:uppercase;color:#155ead;font-weight:bold;">Código de verificación</span>
                <div style="font-size:26px;font-weight:800;letter-spacing:4px;color:#0e315a;margin-top:6px;">${this.escapeHtml(input.resetCode ?? '')}</div>
@@ -152,7 +178,7 @@ export class NotificationFactory {
       <div style="font-family:Inter,Arial,sans-serif;background:#f3f6fa;padding:24px;color:#172b43;">
         <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #dce4ed;border-radius:16px;overflow:hidden;">
           <div style="background:#0e315a;color:#ffffff;padding:20px 24px;">
-            <div style="font-size:11px;letter-spacing:1px;color:#afcef0;text-transform:uppercase;">S.I.U · Torreón Alerta</div>
+            <div style="font-size:11px;letter-spacing:1px;color:#afcef0;text-transform:uppercase;">S.I.U · Sistema de Incidencias Urbanas</div>
             <h1 style="margin:6px 0 0;font-size:19px;">${this.escapeHtml(title)}</h1>
           </div>
           <div style="padding:24px;font-size:14px;line-height:1.6;">

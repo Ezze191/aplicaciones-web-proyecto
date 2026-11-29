@@ -36,7 +36,6 @@ import {
   compressImageToWebP,
   validateMobileCameraMetadata,
 } from '../lib/imageUtils';
-import { enqueueOfflineReport } from '../lib/offlineQueue';
 import {
   DURATION_OPTIONS,
   evaluateReportTriage,
@@ -96,6 +95,7 @@ export default function ReportarFallaPage() {
   const [fotoFile, setFotoFile] = useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
   const [fotoNombre, setFotoNombre] = useState<string | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const [coords, setCoords] = useState<{ lat: number; lng: number }>({
     lat: 25.5428,
@@ -193,12 +193,15 @@ export default function ReportarFallaPage() {
   const riskLevel = triage.computedRiskLevel;
   const descripcion = triage.generatedDescription;
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    fromMobileCameraCapture = false,
+  ) => {
     const rawFile = e.target.files?.[0];
     if (!rawFile) return;
 
     try {
-      await validateMobileCameraMetadata(rawFile);
+      await validateMobileCameraMetadata(rawFile, { fromMobileCameraCapture });
       const compressed = await compressImageToWebP(rawFile);
       setFotoFile(compressed.file);
       setFotoPreview(compressed.previewUrl);
@@ -261,29 +264,6 @@ export default function ReportarFallaPage() {
       referencia && referencia !== REFERENCE_SELECT_OPTIONS[0]
         ? `${effectiveAddress} (${referencia})`
         : effectiveAddress;
-
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      await enqueueOfflineReport({
-        categoryId: selectedCategoryId,
-        departmentId: selectedCategory?.departmentId,
-        riskLevel,
-        lat: coords.lat,
-        lng: coords.lng,
-        addressReference: fullAddress,
-        description: descripcion.trim(),
-        imageBlob: fotoFile,
-        imageName: fotoFile.name,
-      });
-      window.dispatchEvent(new Event('siu-offline-updated'));
-      setAlertState({
-        open: true,
-        type: 'info',
-        title: 'Guardado sin conexión',
-        message:
-          'No hay internet en este momento. Tu reporte quedó guardado en tu dispositivo y se enviará automáticamente al recuperar conexión.',
-      });
-      return;
-    }
 
     setIsSubmitting(true);
     try {
@@ -531,30 +511,42 @@ export default function ReportarFallaPage() {
                 )}
 
                 <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                  onChange={(e) => void handleFileChange(e, true)}
+                  className="hidden"
+                />
+                <input
                   ref={fileInputRef}
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
-                  onChange={handleFileChange}
+                  onChange={(e) => void handleFileChange(e, false)}
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full bg-white hover:bg-slate-50 border border-dashed border-[#9bbce0] rounded-[14px] px-4 py-3.5 flex items-center justify-between transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 text-left">
-                    <Camera className="w-5 h-5 text-[#155ead] shrink-0" />
-                    <div>
-                      <p className="text-[13px] font-bold text-[#155ead]">
-                        {fotoPreview ? 'Cambiar fotografía' : 'Tomar foto o subir de galería'}
-                      </p>
-                      <p className="text-[11px] text-[#5e7085]">
-                        Toma una foto o selecciona una de tu celular · Máx. 10 MB
-                      </p>
-                    </div>
-                  </div>
-                  <Upload className="w-4 h-4 text-[#155ead] shrink-0" />
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="w-full bg-[#155ead] hover:bg-[#0f4a8a] text-white rounded-[14px] px-4 py-3.5 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4 shrink-0" />
+                    <span className="text-[13px] font-bold">
+                      {fotoPreview ? 'Tomar otra foto' : 'Tomar foto'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full bg-white hover:bg-slate-50 border border-dashed border-[#9bbce0] rounded-[14px] px-4 py-3.5 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4 text-[#155ead] shrink-0" />
+                    <span className="text-[13px] font-bold text-[#155ead]">
+                      Elegir de galería
+                    </span>
+                  </button>
+                </div>
               </section>
             </div>
 
