@@ -40,8 +40,9 @@ export class StorageController {
     @Req() req: Request,
     @Body() body?: { folio?: string; stage?: string },
   ) {
-    const protocol = req.protocol || 'http';
-    const host = req.get('host');
+    const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    const protocol = forwardedProto || req.protocol || 'http';
+    const host = req.get('x-forwarded-host') || req.get('host');
     const origin = host ? `${protocol}://${host}` : undefined;
     const rawStage = body?.stage?.trim().toLowerCase();
     const stage =

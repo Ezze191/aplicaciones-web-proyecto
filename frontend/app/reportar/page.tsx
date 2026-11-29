@@ -32,7 +32,10 @@ import {
   uploadEvidenceFile,
 } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
-import { compressImageToWebP } from '../lib/imageUtils';
+import {
+  compressImageToWebP,
+  validateMobileCameraMetadata,
+} from '../lib/imageUtils';
 import { enqueueOfflineReport } from '../lib/offlineQueue';
 import {
   DURATION_OPTIONS,
@@ -195,17 +198,19 @@ export default function ReportarFallaPage() {
     if (!rawFile) return;
 
     try {
+      await validateMobileCameraMetadata(rawFile);
       const compressed = await compressImageToWebP(rawFile);
       setFotoFile(compressed.file);
       setFotoPreview(compressed.previewUrl);
       setFotoNombre(`${compressed.file.name} · ${compressed.sizeLabel}`);
     } catch (err) {
+      e.target.value = '';
       const msg =
         err instanceof Error ? err.message : 'Error al procesar imagen.';
       setAlertState({
         open: true,
         type: 'error',
-        title: 'Fotografía inválida',
+        title: 'Fotografía no válida',
         message: msg,
       });
     }
@@ -273,9 +278,9 @@ export default function ReportarFallaPage() {
       setAlertState({
         open: true,
         type: 'info',
-        title: 'Guardado sin conexión (PWA)',
+        title: 'Guardado sin conexión',
         message:
-          'No hay internet en este momento. Tu reporte quedó guardado en IndexedDB y se enviará automáticamente al recuperar conexión.',
+          'No hay internet en este momento. Tu reporte quedó guardado en tu dispositivo y se enviará automáticamente al recuperar conexión.',
       });
       return;
     }
@@ -492,7 +497,7 @@ export default function ReportarFallaPage() {
                     Fotografía del problema <span className="text-rose-500">*</span>
                   </span>
                   <span className="text-[12px] text-[#5e7085]">
-                    Compresión automática WebP
+                    Optimización automática
                   </span>
                 </div>
 
@@ -506,7 +511,7 @@ export default function ReportarFallaPage() {
                     />
                     {fotoNombre && (
                       <div className="absolute left-3 bottom-3 bg-white/95 rounded-full px-3 py-1.5 flex items-center gap-1.5 shadow-sm">
-                        <CircleCheck className="w-3.5 h-3.5 text-[#18734a]" />
+                        <CircleCheck className="w-3.5 h-3.5 text-[#18734a] shrink-0" />
                         <span className="text-[12px] font-semibold text-[#172b43]">
                           {fotoNombre}
                         </span>
@@ -529,7 +534,6 @@ export default function ReportarFallaPage() {
                   ref={fileInputRef}
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -542,10 +546,10 @@ export default function ReportarFallaPage() {
                     <Camera className="w-5 h-5 text-[#155ead] shrink-0" />
                     <div>
                       <p className="text-[13px] font-bold text-[#155ead]">
-                        {fotoPreview ? 'Cambiar fotografía' : 'Tomar foto o subir archivo'}
+                        {fotoPreview ? 'Cambiar fotografía' : 'Tomar foto o subir de galería'}
                       </p>
                       <p className="text-[11px] text-[#5e7085]">
-                        JPG, PNG o WebP · Máximo 10 MB
+                        Toma una foto o selecciona una de tu celular · Máx. 10 MB
                       </p>
                     </div>
                   </div>

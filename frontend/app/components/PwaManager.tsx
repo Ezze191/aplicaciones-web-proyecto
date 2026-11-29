@@ -70,9 +70,9 @@ export const PwaManager: React.FC = () => {
         <div className="bg-[#0e315a] text-white px-4 py-3 rounded-xl shadow-xl border border-white/15 flex items-center gap-3 text-xs">
           <WifiOff className="size-4 text-amber-400 shrink-0" />
           <div>
-            <p className="font-bold">Modo sin conexión activo (PWA)</p>
+            <p className="font-bold">Modo sin conexión</p>
             <p className="text-[#c5d9ed]">
-              Los reportes que captures se guardarán en IndexedDB
+              Los reportes que captures se guardarán en tu dispositivo
               {pendingCount > 0 ? ` (${pendingCount} en cola)` : ''}.
             </p>
           </div>

@@ -1,4 +1,7 @@
 export function getBackendUrl(): string {
+  if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+    return `${window.location.origin}/api-proxy`;
+  }
   const ip = process.env.NEXT_PUBLIC_BACKEND_IP?.trim() || 'localhost';
   const port = process.env.NEXT_PUBLIC_BACKEND_PORT?.trim() || '3000';
   if (ip.startsWith('http://') || ip.startsWith('https://')) {

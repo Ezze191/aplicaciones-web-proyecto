@@ -1,3 +1,5 @@
+import exifr from 'exifr';
+
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -6,6 +8,256 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const MAX_INPUT_BYTES = 10 * 1024 * 1024; // 10 MB
 const TARGET_MAX_BYTES = 800 * 1024; // 800 KB
+
+const DISALLOWED_SOFTWARE_KEYWORDS = [
+  'photoshop',
+  'gimp',
+  'canva',
+  'illustrator',
+  'corel',
+  'paint',
+  'snapseed',
+  'picsart',
+  'lightroom',
+  'midjourney',
+  'dall-e',
+  'stable diffusion',
+  'whatsapp',
+  'telegram',
+  'screenshot',
+  'screencap',
+];
+
+const DEDICATED_CAMERA_MAKES = [
+  'canon',
+  'nikon',
+  'fujifilm',
+  'fuji',
+  'olympus',
+  'panasonic',
+  'leica',
+  'pentax',
+  'hasselblad',
+  'gopro',
+  'dji',
+  'ricoh',
+  'kodak',
+  'casio',
+  'polaroid',
+  'insta360',
+];
+
+const ANDROID_MOBILE_KEYWORDS = [
+  'samsung',
+  'sm-',
+  'galaxy',
+  'xiaomi',
+  'redmi',
+  'poco',
+  'google',
+  'pixel',
+  'motorola',
+  'moto',
+  'huawei',
+  'honor',
+  'oppo',
+  'oneplus',
+  'realme',
+  'vivo',
+  'xperia',
+  'lg',
+  'nokia',
+  'hmd',
+  'asus',
+  'zenfone',
+  'rog',
+  'zte',
+  'tcl',
+  'alcatel',
+  'infinix',
+  'tecno',
+  'itel',
+  'nothing',
+  'lenovo',
+  'hisense',
+  'blu',
+  'ulefone',
+  'doogee',
+  'blackview',
+  'cubot',
+  'meizu',
+  'nubia',
+  'sharp',
+  'kyocera',
+  'fairphone',
+  'unihertz',
+];
+
+const CAMERA_OPTICAL_TAGS = [
+  'ExposureTime',
+  'FNumber',
+  'ISO',
+  'ISOSpeedRatings',
+  'FocalLength',
+  'ShutterSpeedValue',
+  'ApertureValue',
+  'LensModel',
+  'LensMake',
+  'WhiteBalance',
+  'Flash',
+] as const;
+
+export interface CameraMetadataInfo {
+  platform: 'iOS' | 'Android';
+  make: string;
+  model: string;
+  deviceLabel: string;
+  capturedAt?: Date;
+  latitude?: number;
+  longitude?: number;
+}
+
+function asTrimmedString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function isDedicatedSonyCamera(makeLower: string, modelLower: string): boolean {
+  if (!makeLower.includes('sony')) return false;
+  return /^(ilce-|dsc-|nex-|slt-|zv-|fx|a\d)/i.test(modelLower);
+}
+
+const INVALID_MOBILE_PHOTO_MSG =
+  'La imagen no se puede subir. Intenta subir una foto tomada directamente desde tu celular.';
+
+/**
+ * Lee y valida los metadatos EXIF de una imagen para garantizar que fue tomada
+ * con la cámara de un teléfono celular Android o iOS (y no descargada de internet,
+ * captura de pantalla o reenviada sin metadatos).
+ * Debe ejecutarse ANTES de comprimir en Canvas (Canvas elimina los metadatos EXIF).
+ */
+export async function validateMobileCameraMetadata(
+  file: File,
+): Promise<CameraMetadataInfo> {
+  if (!ALLOWED_MIME_TYPES.has(file.type)) {
+    throw new Error(
+      'Formato no compatible. Selecciona una imagen JPG, PNG o WebP.',
+    );
+  }
+
+  if (file.size > MAX_INPUT_BYTES) {
+    throw new Error('La imagen es demasiado pesada. El máximo permitido es de 10 MB.');
+  }
+
+  let exif: Record<string, unknown> | undefined;
+  try {
+    exif = await exifr.parse(file, {
+      tiff: true,
+      exif: true,
+      gps: true,
+      xmp: false,
+      icc: false,
+      iptc: false,
+    });
+  } catch {
+    exif = undefined;
+  }
+
+  if (!exif || typeof exif !== 'object') {
+    throw new Error(INVALID_MOBILE_PHOTO_MSG);
+  }
+
+  const make = asTrimmedString(exif.Make);
+  const model = asTrimmedString(exif.Model);
+  const software = asTrimmedString(exif.Software);
+
+  if (!make && !model) {
+    throw new Error(INVALID_MOBILE_PHOTO_MSG);
+  }
+
+  const softwareLower = software.toLowerCase();
+  if (
+    softwareLower &&
+    DISALLOWED_SOFTWARE_KEYWORDS.some((kw) => softwareLower.includes(kw))
+  ) {
+    throw new Error(INVALID_MOBILE_PHOTO_MSG);
+  }
+
+  const makeLower = make.toLowerCase();
+  const modelLower = model.toLowerCase();
+
+  if (
+    DEDICATED_CAMERA_MAKES.some((brand) => makeLower.includes(brand)) ||
+    isDedicatedSonyCamera(makeLower, modelLower)
+  ) {
+    throw new Error(INVALID_MOBILE_PHOTO_MSG);
+  }
+
+  let platform: 'iOS' | 'Android';
+  if (makeLower.includes('apple')) {
+    const isIosDevice =
+      modelLower.includes('iphone') ||
+      modelLower.includes('ipad') ||
+      modelLower.includes('ipod');
+    if (!isIosDevice) {
+      throw new Error(INVALID_MOBILE_PHOTO_MSG);
+    }
+    platform = 'iOS';
+  } else {
+    const matchesKnownAndroid = ANDROID_MOBILE_KEYWORDS.some(
+      (kw) => makeLower.includes(kw) || modelLower.includes(kw),
+    );
+    if (!matchesKnownAndroid && (!make || !model)) {
+      throw new Error(INVALID_MOBILE_PHOTO_MSG);
+    }
+    platform = 'Android';
+  }
+
+  const rawDate =
+    exif.DateTimeOriginal ?? exif.CreateDate ?? exif.DateTimeDigitized;
+  if (!rawDate) {
+    throw new Error(INVALID_MOBILE_PHOTO_MSG);
+  }
+
+  const opticalSignalsCount = CAMERA_OPTICAL_TAGS.filter(
+    (tag) => exif![tag] !== undefined && exif![tag] !== null,
+  ).length;
+
+  if (opticalSignalsCount < 2) {
+    throw new Error(INVALID_MOBILE_PHOTO_MSG);
+  }
+
+  const capturedAt =
+    rawDate instanceof Date
+      ? rawDate
+      : typeof rawDate === 'string' || typeof rawDate === 'number'
+        ? new Date(rawDate)
+        : undefined;
+
+  const deviceLabel =
+    model && make && !modelLower.startsWith(makeLower)
+      ? `${make} ${model}`
+      : model || make;
+
+  const latitude =
+    typeof exif.latitude === 'number' && Number.isFinite(exif.latitude)
+      ? exif.latitude
+      : undefined;
+  const longitude =
+    typeof exif.longitude === 'number' && Number.isFinite(exif.longitude)
+      ? exif.longitude
+      : undefined;
+
+  return {
+    platform,
+    make,
+    model,
+    deviceLabel,
+    capturedAt:
+      capturedAt && !Number.isNaN(capturedAt.getTime()) ? capturedAt : undefined,
+    latitude,
+    longitude,
+  };
+}
 
 /**
  * Valida tipo MIME y tamaño (<= 10 MB) y comprime la imagen en Canvas
