@@ -169,8 +169,11 @@ model WorkOrder {
   orderFolio  String   @unique @map("order_folio") @db.VarChar(30)
   reportId    String   @map("report_id") @db.Uuid
   crewId      String   @map("crew_id") @db.Uuid
-  assignedAt  DateTime @default(now()) @map("assigned_at") @db.Timestamptz()
-  slaDeadline DateTime @map("sla_deadline") @db.Timestamptz()
+  assignedAt      DateTime  @default(now()) @map("assigned_at") @db.Timestamptz()
+  startedAt       DateTime? @map("started_at") @db.Timestamptz()
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz()
+  durationSeconds Int?      @map("duration_seconds")
+  slaDeadline     DateTime  @map("sla_deadline") @db.Timestamptz()
   status      String   @default("ASIGNADA") @db.VarChar(25)
   fieldNotes  String?  @map("field_notes") @db.Text
 

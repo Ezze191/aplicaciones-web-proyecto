@@ -13,10 +13,30 @@ export class StartWorkOrderDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
+  beforeImageUrl?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsLatitude()
+  lat?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsLongitude()
+  lng?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
   notes?: string;
 }
 
 export class ResolveWorkOrderDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  beforeImageUrl?: string;
+
   @IsString()
   @IsNotEmpty({ message: 'La fotografía de cierre tomada con cámara es obligatoria.' })
   @MaxLength(500)

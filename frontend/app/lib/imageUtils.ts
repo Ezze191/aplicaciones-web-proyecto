@@ -129,14 +129,32 @@ function isDedicatedSonyCamera(makeLower: string, modelLower: string): boolean {
 const INVALID_MOBILE_PHOTO_MSG =
   'La imagen no se puede subir. Intenta subir una foto tomada directamente desde tu celular.';
 
+export function detectMobileOS(): 'iOS' | 'Android' | null {
+  if (typeof navigator === 'undefined') return null;
+  const ua = navigator.userAgent || '';
+  if (
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  ) {
+    return 'iOS';
+  }
+  if (/Android/i.test(ua)) {
+    return 'Android';
+  }
+  return null;
+}
+
 /**
  * Lee y valida los metadatos EXIF de una imagen para garantizar que fue tomada
  * con la cámara de un teléfono celular Android o iOS (y no descargada de internet,
  * captura de pantalla o reenviada sin metadatos).
+ * Cuando `fromMobileCameraCapture` es true en un dispositivo Android/iOS real,
+ * permite la captura directa aunque el navegador móvil haya limpiado los tags EXIF.
  * Debe ejecutarse ANTES de comprimir en Canvas (Canvas elimina los metadatos EXIF).
  */
 export async function validateMobileCameraMetadata(
   file: File,
+  options?: { fromMobileCameraCapture?: boolean },
 ): Promise<CameraMetadataInfo> {
   if (!ALLOWED_MIME_TYPES.has(file.type)) {
     throw new Error(
@@ -162,7 +180,21 @@ export async function validateMobileCameraMetadata(
     exif = undefined;
   }
 
+  const mobileOs = detectMobileOS();
+  const allowDirectMobileCapture = Boolean(
+    options?.fromMobileCameraCapture && mobileOs,
+  );
+
   if (!exif || typeof exif !== 'object') {
+    if (allowDirectMobileCapture && mobileOs) {
+      return {
+        platform: mobileOs,
+        make: mobileOs,
+        model: 'Cámara del dispositivo',
+        deviceLabel: `Cámara ${mobileOs}`,
+        capturedAt: new Date(),
+      };
+    }
     throw new Error(INVALID_MOBILE_PHOTO_MSG);
   }
 
@@ -170,15 +202,24 @@ export async function validateMobileCameraMetadata(
   const model = asTrimmedString(exif.Model);
   const software = asTrimmedString(exif.Software);
 
-  if (!make && !model) {
-    throw new Error(INVALID_MOBILE_PHOTO_MSG);
-  }
-
   const softwareLower = software.toLowerCase();
   if (
     softwareLower &&
     DISALLOWED_SOFTWARE_KEYWORDS.some((kw) => softwareLower.includes(kw))
   ) {
+    throw new Error(INVALID_MOBILE_PHOTO_MSG);
+  }
+
+  if (!make && !model) {
+    if (allowDirectMobileCapture && mobileOs) {
+      return {
+        platform: mobileOs,
+        make: mobileOs,
+        model: 'Cámara del dispositivo',
+        deviceLabel: `Cámara ${mobileOs}`,
+        capturedAt: new Date(),
+      };
+    }
     throw new Error(INVALID_MOBILE_PHOTO_MSG);
   }
 
@@ -214,7 +255,7 @@ export async function validateMobileCameraMetadata(
 
   const rawDate =
     exif.DateTimeOriginal ?? exif.CreateDate ?? exif.DateTimeDigitized;
-  if (!rawDate) {
+  if (!rawDate && !allowDirectMobileCapture) {
     throw new Error(INVALID_MOBILE_PHOTO_MSG);
   }
 
@@ -222,7 +263,7 @@ export async function validateMobileCameraMetadata(
     (tag) => exif![tag] !== undefined && exif![tag] !== null,
   ).length;
 
-  if (opticalSignalsCount < 2) {
+  if (opticalSignalsCount < 2 && !allowDirectMobileCapture) {
     throw new Error(INVALID_MOBILE_PHOTO_MSG);
   }
 

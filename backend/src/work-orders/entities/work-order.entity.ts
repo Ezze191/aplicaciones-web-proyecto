@@ -40,6 +40,30 @@ export class WorkOrderEntity {
   @CreateDateColumn({ name: 'assigned_at', type: 'timestamptz' })
   assignedAt!: Date;
 
+  @Column({
+    name: 'started_at',
+    type: 'timestamptz',
+    nullable: true,
+    default: null,
+  })
+  startedAt!: Date | null;
+
+  @Column({
+    name: 'completed_at',
+    type: 'timestamptz',
+    nullable: true,
+    default: null,
+  })
+  completedAt!: Date | null;
+
+  @Column({
+    name: 'duration_seconds',
+    type: 'integer',
+    nullable: true,
+    default: null,
+  })
+  durationSeconds!: number | null;
+
   @Column({ name: 'sla_deadline', type: 'timestamptz' })
   slaDeadline!: Date;
 

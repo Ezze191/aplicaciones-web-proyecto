@@ -78,7 +78,7 @@ export const AppLoader: React.FC<AppLoaderProps> = ({
         </div>
 
         <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#1d63b8] mb-1">
-          S.I.U. Torreón Alerta
+          S.I.U
         </p>
         <h2 className="text-base font-bold text-[#172b43] leading-snug">
           {title}
