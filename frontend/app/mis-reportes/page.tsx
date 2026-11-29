@@ -53,7 +53,10 @@ function getBadgeStyle(status: ApiReport['currentStatus']) {
 }
 
 export default function MisReportesPage() {
-  const { user, loading: authLoading } = useRequireAuth();
+  const { user, loading: authLoading } = useRequireAuth([
+    'ROLE_CITIZEN',
+    'ROLE_ADMIN',
+  ]);
   const [reports, setReports] = useState<ApiReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [filtro, setFiltro] = useState<FiltroReportes>('todos');
@@ -86,10 +89,10 @@ export default function MisReportesPage() {
   };
 
   useEffect(() => {
-    if (!authLoading) {
+    if (!authLoading && user) {
       void loadMyReports();
     }
-  }, [authLoading]);
+  }, [authLoading, user]);
 
   const reportesFiltrados = useMemo(() => {
     if (filtro === 'todos') return reports;
@@ -109,7 +112,7 @@ export default function MisReportesPage() {
     (r) => r.currentStatus === 'RESUELTO',
   ).length;
 
-  if (authLoading) {
+  if (authLoading || !user) {
     return (
       <AppLoader
         title="Cargando tus reportes"

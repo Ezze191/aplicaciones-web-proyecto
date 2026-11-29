@@ -9,16 +9,32 @@ import {
   TOKEN_STORAGE_KEY,
   USER_STORAGE_KEY,
 } from './api';
+import {
+  AUTH_COOKIE_NAME,
+  DecodedJwtPayload,
+  decodeJwtPayload,
+  getDashboardForRole,
+} from './routes';
 
 const SESSION_DURATION_MS = 30 * 60 * 1000;
 const EXPIRY_SKEW_MS = 3_000;
 
-interface DecodedJwtPayload {
-  sub?: string;
-  email?: string;
-  role?: string;
-  exp?: number;
-  iat?: number;
+function setAuthCookie(token: string, expiresAtMs: number) {
+  if (typeof document === 'undefined') return;
+  const maxAgeSeconds = Math.max(
+    0,
+    Math.floor((expiresAtMs - Date.now()) / 1000),
+  );
+  const secure =
+    typeof window !== 'undefined' && window.location.protocol === 'https:'
+      ? '; Secure'
+      : '';
+  document.cookie = `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSeconds}; SameSite=Lax${secure}`;
+}
+
+function clearAuthCookie() {
+  if (typeof document === 'undefined') return;
+  document.cookie = `${AUTH_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax`;
 }
 
 /**
@@ -26,19 +42,7 @@ interface DecodedJwtPayload {
  * La verificación criptográfica siempre la realiza el backend en cada petición.
  */
 export function parseJwtPayload(token: string): DecodedJwtPayload | null {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64.padEnd(
-      base64.length + ((4 - (base64.length % 4)) % 4),
-      '=',
-    );
-    const json = atob(padded);
-    return JSON.parse(json) as DecodedJwtPayload;
-  } catch {
-    return null;
-  }
+  return decodeJwtPayload(token);
 }
 
 export function getTokenExpirationMs(token: string): number | null {
@@ -110,6 +114,7 @@ export function saveSession(
   localStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
   localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
   localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(expiresAtMs));
+  setAuthCookie(accessToken, expiresAtMs);
 }
 
 export function clearSession() {
@@ -117,18 +122,11 @@ export function clearSession() {
   localStorage.removeItem(TOKEN_STORAGE_KEY);
   localStorage.removeItem(USER_STORAGE_KEY);
   localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
+  clearAuthCookie();
 }
 
 export function getRedirectForRole(role: AuthUser['role']): string {
-  switch (role) {
-    case 'ROLE_ADMIN':
-    case 'ROLE_SUPERVISOR':
-      return '/dashboard-admins';
-    case 'ROLE_CREW':
-      return '/dashboard-tecnicos';
-    default:
-      return '/dashboard-ciudadano';
-  }
+  return getDashboardForRole(role);
 }
 
 export async function logoutSession(): Promise<void> {
@@ -171,14 +169,18 @@ export function useRequireAuth(allowedRoles?: AuthUser['role'][]) {
     async function verify() {
       const { token, user: cached, expiresAtMs } = getStoredSession();
       if (!token || !expiresAtMs) {
+        clearSession();
+        if (active) setUser(null);
         router.replace('/auth/login');
         return;
       }
 
+      setAuthCookie(token, expiresAtMs);
       scheduleAutoExpiry(expiresAtMs);
 
       if (cached && active) {
         if (allowedList && !allowedList.includes(cached.role)) {
+          setUser(null);
           router.replace(getRedirectForRole(cached.role));
           return;
         }
@@ -194,16 +196,21 @@ export function useRequireAuth(allowedRoles?: AuthUser['role'][]) {
         if (!active) return;
         localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(fresh));
         if (allowedList && !allowedList.includes(fresh.role)) {
+          setUser(null);
           router.replace(getRedirectForRole(fresh.role));
           return;
         }
         setUser((prev) =>
           prev && JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh,
         );
-      } catch {
-        // apiFetch handles 401 redirect; if server offline, keep cached if role allowed
-        if (!cached && active) {
+      } catch (err) {
+        const status =
+          typeof err === 'object' && err !== null && 'status' in err
+            ? Number((err as { status?: number }).status)
+            : 0;
+        if ((status === 401 || status === 403 || !cached) && active) {
           clearSession();
+          setUser(null);
           router.replace('/auth/login');
         }
       } finally {
@@ -258,8 +265,8 @@ export function useRedirectIfAuthenticated() {
     let active = true;
 
     async function checkActiveSession() {
-      const { token, user: cached } = getStoredSession();
-      if (!token) {
+      const { token, user: cached, expiresAtMs } = getStoredSession();
+      if (!token || !expiresAtMs) {
         if (active) setCheckingSession(false);
         return;
       }
@@ -270,6 +277,7 @@ export function useRedirectIfAuthenticated() {
         });
         if (!active) return;
         localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(fresh));
+        setAuthCookie(token, expiresAtMs);
         router.replace(getRedirectForRole(fresh.role));
       } catch (err) {
         if (!active) return;
@@ -283,6 +291,7 @@ export function useRedirectIfAuthenticated() {
           return;
         }
         // Si el backend no responde temporalmente pero el token aún no vence, restaurar panel
+        setAuthCookie(token, expiresAtMs);
         router.replace(getRedirectForRole(cached.role));
       }
     }

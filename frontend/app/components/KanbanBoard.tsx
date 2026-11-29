@@ -35,6 +35,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   >('all');
   const [dragOverColumn, setDragOverColumn] =
     useState<KanbanColumnKey | null>(null);
+  const [draggingFromNuevos, setDraggingFromNuevos] = useState(false);
 
   const columns: ColumnConfig[] = [
     {
@@ -71,8 +72,18 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     e: React.DragEvent<HTMLDivElement>,
     report: ApiReport,
   ) => {
+    if (report.kanbanStatus !== 'nuevos') {
+      e.preventDefault();
+      return;
+    }
+    setDraggingFromNuevos(true);
     e.dataTransfer.setData('text/plain', report.id);
     e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragEnd = () => {
+    setDragOverColumn(null);
+    setDraggingFromNuevos(false);
   };
 
   const handleDrop = (
@@ -81,9 +92,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   ) => {
     e.preventDefault();
     setDragOverColumn(null);
+    setDraggingFromNuevos(false);
     const reportId = e.dataTransfer.getData('text/plain');
     const report = reports.find((r) => r.id === reportId);
-    if (report && report.kanbanStatus !== targetCol) {
+    if (report && report.kanbanStatus === 'nuevos' && targetCol === 'asignados') {
       onDropTransition(report, targetCol);
     }
   };
@@ -140,12 +152,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       >
         {visibleColumns.map((col) => {
           const columnReports = getReportsByStatus(col.status);
-          const isDragOver = dragOverColumn === col.status;
+          const canDropHere = draggingFromNuevos && col.status === 'asignados';
+          const isDragOver = canDropHere && dragOverColumn === col.status;
 
           return (
             <div
               key={col.status}
               onDragOver={(e) => {
+                if (!canDropHere) return;
                 e.preventDefault();
                 setDragOverColumn(col.status);
               }}
@@ -181,7 +195,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       report={report}
                       onDispatch={onDispatch}
                       onViewDetail={onViewDetail}
-                      onDragStart={handleDragStart}
+                      onDragStart={
+                        report.kanbanStatus === 'nuevos'
+                          ? handleDragStart
+                          : undefined
+                      }
+                      onDragEnd={handleDragEnd}
                     />
                   ))
                 ) : (

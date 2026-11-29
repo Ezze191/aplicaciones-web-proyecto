@@ -1,4 +1,7 @@
 export function getBackendUrl(): string {
+  if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+    return `${window.location.origin}/api-proxy`;
+  }
   const ip = process.env.NEXT_PUBLIC_BACKEND_IP?.trim() || 'localhost';
   const port = process.env.NEXT_PUBLIC_BACKEND_PORT?.trim() || '3000';
   if (ip.startsWith('http://') || ip.startsWith('https://')) {
@@ -280,6 +283,9 @@ export async function apiFetch<T>(
       localStorage.removeItem(TOKEN_STORAGE_KEY);
       localStorage.removeItem(USER_STORAGE_KEY);
       localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
+      if (typeof document !== 'undefined') {
+        document.cookie = `${TOKEN_STORAGE_KEY}=; Path=/; Max-Age=0; SameSite=Lax`;
+      }
       if (
         !window.location.pathname.startsWith('/auth/login') &&
         window.location.pathname !== '/' &&

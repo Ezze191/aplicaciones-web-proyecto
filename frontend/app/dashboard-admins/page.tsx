@@ -155,6 +155,19 @@ export default function DashboardAdminsPage() {
     void loadOperationalData();
   }, [authLoading, userId, loadOperationalData]);
 
+  useEffect(() => {
+    if (authLoading || !userId || activeSection !== 'kanban') return;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      if (!dispatchReport && !detailReport) {
+        void loadOperationalData();
+      }
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [authLoading, userId, activeSection, dispatchReport, detailReport, loadOperationalData]);
+
   const filteredReports = useMemo(() => {
     const now = Date.now();
     return reports.filter((r) => {
@@ -242,37 +255,14 @@ export default function DashboardAdminsPage() {
     report: ApiReport,
     targetColumn: KanbanColumnKey,
   ) => {
-    if (targetColumn === 'asignados' && !report.assignedCrewId) {
+    if (report.kanbanStatus === 'nuevos' && targetColumn === 'asignados') {
       setDispatchReport(report);
       return;
     }
 
-    const targetMap: Record<
-      KanbanColumnKey,
-      'REGISTRADO' | 'ASIGNADO' | 'EN_PROCESO' | 'RESUELTO'
-    > = {
-      nuevos: 'REGISTRADO',
-      asignados: 'ASIGNADO',
-      en_reparacion: 'EN_PROCESO',
-      resueltos: 'RESUELTO',
-    };
-
-    try {
-      await apiFetch(`/reports/${report.id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: targetMap[targetColumn] }),
-      });
-      showToast(`Folio ${report.folio} movido a ${targetColumn.replace('_', ' ')}`);
-      await loadOperationalData();
-    } catch (err) {
-      setAlertState({
-        open: true,
-        type: 'error',
-        title: 'Error al mover tarjeta',
-        message:
-          err instanceof ApiError ? err.message : 'No se pudo cambiar estatus.',
-      });
-    }
+    showToast(
+      'Solo la cuadrilla asignada puede avanzar el reporte a En Reparación y Resuelto.',
+    );
   };
 
   const handleExportCsv = () => {
