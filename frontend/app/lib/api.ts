@@ -52,6 +52,9 @@ export interface CategoryItem {
 export interface ApiReport {
   id: string;
   folio: string;
+  citizenId?: string | null;
+  isOwnReport?: boolean;
+  hasUserUpvoted?: boolean;
   departmentId: string;
   departmentCode: string;
   departmentName: string;

@@ -58,6 +58,9 @@ interface DuplicateMatch {
   reportId: string;
   folio: string;
   currentStatus: string;
+  citizenId?: string | null;
+  isOwnReport?: boolean;
+  hasUserUpvoted?: boolean;
   upvotesCount: number;
   addressReference: string;
   description: string;
@@ -1118,10 +1121,14 @@ export default function ReportarFallaPage() {
 
             <div className="md:col-span-6 flex flex-col gap-4">
               <div className="bg-white md:bg-[#f8fafd] border border-[#dce4ed] rounded-[18px] p-6 text-center space-y-3 shadow-xs">
-                <div className="flex justify-center">
+                <div className="flex flex-wrap justify-center gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e9f7ef] px-3 py-1 text-[12px] font-semibold text-[#18734a]">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#18734a]" />
                     Reporte recibido
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#edf5ff] px-3 py-1 text-[12px] font-semibold text-[#155ead]">
+                    <ThumbsUp className="w-3.5 h-3.5" />
+                    Like inicial (+1) incluido
                   </span>
                 </div>
 
@@ -1252,15 +1259,37 @@ export default function ReportarFallaPage() {
             </div>
 
             <div className="flex flex-col gap-2.5 pt-1">
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleSumarVoto}
-                className="w-full h-[48px] bg-[#155ead] hover:bg-[#124d8f] text-white font-semibold text-[14px] rounded-[12px] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <ThumbsUp className="w-4 h-4" />
-                <span>Sí, sigue ahí (+1 voto)</span>
-              </button>
+              {duplicateMatch.isOwnReport ||
+              (user?.id &&
+                duplicateMatch.citizenId &&
+                duplicateMatch.citizenId === user.id) ||
+              duplicateMatch.hasUserUpvoted ? (
+                <>
+                  <div className="w-full px-3.5 py-2.5 rounded-[12px] bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold text-center">
+                    {duplicateMatch.isOwnReport ||
+                    (user?.id && duplicateMatch.citizenId === user.id)
+                      ? 'Este reporte fue creado por ti (ya cuenta con tu like inicial +1).'
+                      : 'Ya confirmaste este reporte anteriormente.'}
+                  </div>
+                  <Link
+                    href={`/mis-reportes/${encodeURIComponent(duplicateMatch.folio)}`}
+                    className="w-full h-[48px] bg-[#155ead] hover:bg-[#124d8f] text-white font-semibold text-[14px] rounded-[12px] flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <GitBranch className="w-4 h-4" />
+                    <span>Ver trazabilidad del folio {duplicateMatch.folio}</span>
+                  </Link>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleSumarVoto}
+                  className="w-full h-[48px] bg-[#155ead] hover:bg-[#124d8f] text-white font-semibold text-[14px] rounded-[12px] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <ThumbsUp className="w-4 h-4" />
+                  <span>Sí, sigue ahí (+1 voto)</span>
+                </button>
+              )}
 
               {!duplicateMatch.isExactDuplicate && (
                 <button

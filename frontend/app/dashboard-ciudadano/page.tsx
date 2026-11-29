@@ -277,7 +277,9 @@ export default function DashboardCiudadanoPage() {
       );
       setReports((prev) =>
         prev.map((r) =>
-          r.id === reportId ? { ...r, upvotesCount: res.upvotesCount } : r,
+          r.id === reportId
+            ? { ...r, upvotesCount: res.upvotesCount, hasUserUpvoted: true }
+            : r,
         ),
       );
       showToast(res.message);
@@ -320,6 +322,7 @@ export default function DashboardCiudadanoPage() {
 
       <ReportMapModal
         report={modalReport}
+        currentUserId={user?.id}
         mode={modalMode}
         onModeChange={setModalMode}
         onClose={() => setModalReportId(null)}
@@ -613,15 +616,34 @@ export default function DashboardCiudadanoPage() {
                       <div className="flex items-center gap-2">
                         {selectedReport.currentStatus !== 'RESUELTO' &&
                           selectedReport.currentStatus !== 'RECHAZADO' && (
-                            <button
-                              type="button"
-                              disabled={upvotingId === selectedReport.id}
-                              onClick={() => handleConfirmVote(selectedReport.id)}
-                              className="flex items-center gap-1.5 px-3 py-2 rounded-[8px] text-[11px] font-semibold bg-[#edf5ff] text-[#155ead] hover:bg-[#dcebff] cursor-pointer disabled:opacity-60"
-                            >
-                              <ThumbsUp className="size-3.5" />
-                              <span>Sigue ahí (+1)</span>
-                            </button>
+                            selectedReport.isOwnReport ||
+                            (user?.id &&
+                              selectedReport.citizenId &&
+                              selectedReport.citizenId === user.id) ||
+                            selectedReport.hasUserUpvoted ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-2 rounded-[8px] text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 select-none">
+                                <CheckCircle2 className="size-3.5 shrink-0" />
+                                <span>
+                                  {selectedReport.isOwnReport ||
+                                  (user?.id &&
+                                    selectedReport.citizenId === user.id)
+                                    ? 'Tu reporte (+1)'
+                                    : 'Ya confirmaste'}
+                                </span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={upvotingId === selectedReport.id}
+                                onClick={() =>
+                                  handleConfirmVote(selectedReport.id)
+                                }
+                                className="flex items-center gap-1.5 px-3 py-2 rounded-[8px] text-[11px] font-semibold bg-[#edf5ff] text-[#155ead] hover:bg-[#dcebff] cursor-pointer disabled:opacity-60"
+                              >
+                                <ThumbsUp className="size-3.5" />
+                                <span>Sigue ahí (+1)</span>
+                              </button>
+                            )
                           )}
                         <Link
                           href={`/mis-reportes/${encodeURIComponent(selectedReport.folio)}`}
@@ -701,15 +723,43 @@ export default function DashboardCiudadanoPage() {
                     </div>
                     {selectedReport.currentStatus !== 'RESUELTO' &&
                       selectedReport.currentStatus !== 'RECHAZADO' && (
-                        <button
-                          type="button"
-                          disabled={upvotingId === selectedReport.id}
-                          onClick={() => handleConfirmVote(selectedReport.id)}
-                          className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-[10px] text-[12px] font-semibold bg-[#edf5ff] text-[#155ead] hover:bg-[#dcebff] transition-all cursor-pointer disabled:opacity-60"
-                        >
-                          <ThumbsUp className="size-4" />
-                          <span>Sigue ahí (+1)</span>
-                        </button>
+                        selectedReport.isOwnReport ||
+                        (user?.id &&
+                          selectedReport.citizenId &&
+                          selectedReport.citizenId === user.id) ||
+                        selectedReport.hasUserUpvoted ? (
+                          <span
+                            title={
+                              selectedReport.isOwnReport ||
+                              (user?.id &&
+                                selectedReport.citizenId === user.id)
+                                ? 'Tu reporte ya incluye tu like inicial (+1 al crearlo)'
+                                : 'Ya confirmaste este reporte'
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-[10px] text-[12px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 select-none"
+                          >
+                            <CheckCircle2 className="size-4 shrink-0" />
+                            <span>
+                              {selectedReport.isOwnReport ||
+                              (user?.id &&
+                                selectedReport.citizenId === user.id)
+                                ? 'Tu reporte (+1 inicial)'
+                                : 'Ya confirmaste'}
+                            </span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={upvotingId === selectedReport.id}
+                            onClick={() =>
+                              handleConfirmVote(selectedReport.id)
+                            }
+                            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-[10px] text-[12px] font-semibold bg-[#edf5ff] text-[#155ead] hover:bg-[#dcebff] transition-all cursor-pointer disabled:opacity-60"
+                          >
+                            <ThumbsUp className="size-4" />
+                            <span>Sigue ahí (+1)</span>
+                          </button>
+                        )
                       )}
                   </div>
 
