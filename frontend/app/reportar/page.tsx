@@ -134,15 +134,36 @@ export default function ReportarFallaPage() {
           house_number?: string;
           neighbourhood?: string;
           suburb?: string;
+          quarter?: string;
+          residential?: string;
+          city_district?: string;
+          village?: string;
+          hamlet?: string;
         };
         display_name?: string;
       };
       const road = data.address?.road;
       const num = data.address?.house_number;
-      const col = data.address?.neighbourhood || data.address?.suburb;
+      const rawCol =
+        data.address?.neighbourhood ||
+        data.address?.suburb ||
+        data.address?.quarter ||
+        data.address?.residential ||
+        data.address?.city_district ||
+        data.address?.village ||
+        data.address?.hamlet;
+      const col =
+        rawCol &&
+        !/^(?:col(?:onia|\.)?|fracc(?:ionamiento|\.)?|residencial|ejido|amp(?:liaci[oó]n|\.)?)\b/i.test(
+          rawCol.trim(),
+        )
+          ? `Col. ${rawCol.trim()}`
+          : rawCol?.trim();
       const formatted = road
         ? `${road}${num ? ` #${num}` : ''}${col ? `, ${col}` : ''}, Torreón, Coah.`
-        : data.display_name?.split(',').slice(0, 3).join(', ');
+        : col
+          ? `${col}, Torreón, Coah.`
+          : data.display_name?.split(',').slice(0, 3).join(', ');
       if (formatted) {
         setDireccion(formatted);
       }

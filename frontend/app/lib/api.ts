@@ -186,6 +186,42 @@ export interface WorkOrderView {
   resolvedAt: string | null;
 }
 
+export interface ColoniaStatItem {
+  colonia: string;
+  total: number;
+  pending: number;
+  resolved: number;
+  rejected: number;
+  upvotes: number;
+  sharePct: number;
+}
+
+export interface DepartmentColoniasStats {
+  departmentId: string;
+  departmentCode: string;
+  departmentName: string;
+  colorHex: string;
+  totalDepartmentReports: number;
+  distinctColoniasCount: number;
+  topColonia: string | null;
+  topColoniaCount: number;
+  colonias: ColoniaStatItem[];
+}
+
+export interface TopColoniaOverallItem {
+  colonia: string;
+  total: number;
+  pending: number;
+  resolved: number;
+  upvotes: number;
+  byDepartment: Array<{
+    departmentCode: string;
+    departmentName: string;
+    colorHex: string;
+    count: number;
+  }>;
+}
+
 export interface AnalyticsDashboard {
   kpis: {
     totalReports: number;
@@ -208,6 +244,8 @@ export interface AnalyticsDashboard {
   }>;
   byStatus: Array<{ status: string; count: number }>;
   byRiskLevel: Array<{ riskLevel: string; count: number }>;
+  coloniasByDepartment?: DepartmentColoniasStats[];
+  topColonias?: TopColoniaOverallItem[];
   heatmapPoints: Array<{
     id: string;
     folio: string;

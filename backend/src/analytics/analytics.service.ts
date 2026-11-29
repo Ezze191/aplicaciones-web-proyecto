@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { resolveColoniaForReport } from '../common/utils/geo.util';
 
 interface KpiRow {
   total_reports: string;
@@ -30,18 +31,67 @@ interface HeatmapRow {
   upvotes_count: number;
   risk_level: string;
   current_status: string;
+  department_id: string;
   department_code: string;
+  department_name: string;
+  department_color: string;
   address_reference: string;
+}
+
+interface DepartmentCatalogRow {
+  id: string;
+  code: string;
+  name: string;
+  color_hex: string;
+}
+
+export interface ColoniaStatItem {
+  colonia: string;
+  total: number;
+  pending: number;
+  resolved: number;
+  rejected: number;
+  upvotes: number;
+  sharePct: number;
+}
+
+export interface DepartmentColoniasStats {
+  departmentId: string;
+  departmentCode: string;
+  departmentName: string;
+  colorHex: string;
+  totalDepartmentReports: number;
+  distinctColoniasCount: number;
+  topColonia: string | null;
+  topColoniaCount: number;
+  colonias: ColoniaStatItem[];
+}
+
+export interface TopColoniaOverallItem {
+  colonia: string;
+  total: number;
+  pending: number;
+  resolved: number;
+  upvotes: number;
+  byDepartment: Array<{
+    departmentCode: string;
+    departmentName: string;
+    colorHex: string;
+    count: number;
+  }>;
+}
+
+export interface AnalyticsFilters {
+  departmentId?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }
 
 @Injectable()
 export class AnalyticsService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async getDashboard(
-    user: AuthenticatedUser,
-    filters?: { departmentId?: string; dateFrom?: string; dateTo?: string },
-  ) {
+  async getDashboard(user: AuthenticatedUser, filters?: AnalyticsFilters) {
     const effectiveDeptId =
       user.role === 'ROLE_SUPERVISOR'
         ? user.departmentId
@@ -127,7 +177,7 @@ export class AnalyticsService {
       params,
     );
 
-    const heatmapRows = await this.dataSource.query<HeatmapRow[]>(
+    const reportRows = await this.dataSource.query<HeatmapRow[]>(
       `
       SELECT
         ir.id,
@@ -137,19 +187,30 @@ export class AnalyticsService {
         ir.upvotes_count,
         ir.risk_level,
         ir.current_status,
+        d.id AS department_id,
         d.code AS department_code,
+        d.name AS department_name,
+        d.color_hex AS department_color,
         ir.address_reference
       FROM incident_reports ir
       JOIN departments d ON d.id = ir.department_id
       WHERE ${whereSql}
       ORDER BY ir.created_at DESC
-      LIMIT 500
       `,
       params,
     );
 
     const [crewCountRow] = await this.dataSource.query<{ count: string }[]>(
       `SELECT COUNT(*) AS count FROM field_crews WHERE is_active = TRUE`,
+    );
+
+    const visibleDepartments: DepartmentCatalogRow[] = effectiveDeptId
+      ? byDepartment.filter((d) => d.id === effectiveDeptId)
+      : byDepartment;
+
+    const { coloniasByDepartment, topColonias } = this.computeColoniasBreakdown(
+      reportRows,
+      visibleDepartments,
     );
 
     const total = Number(kpiRow?.total_reports || 0);
@@ -187,22 +248,193 @@ export class AnalyticsService {
         riskLevel: r.risk_level,
         count: Number(r.count || 0),
       })),
-      heatmapPoints: heatmapRows.map((h) => ({
+      coloniasByDepartment,
+      topColonias,
+      heatmapPoints: reportRows.slice(0, 500).map((h) => ({
         id: h.id,
         folio: h.folio,
         lat: Number(h.lat),
         lng: Number(h.lng),
         weight:
-          (h.risk_level === 'CRITICO'
-            ? 4
-            : h.risk_level === 'ALTO'
-              ? 3
-              : 1) + Math.min(h.upvotes_count, 20) * 0.25,
+          (h.risk_level === 'CRITICO' ? 4 : h.risk_level === 'ALTO' ? 3 : 1) +
+          Math.min(Number(h.upvotes_count || 0), 20) * 0.25,
         riskLevel: h.risk_level,
         status: h.current_status,
         departmentCode: h.department_code,
         addressReference: h.address_reference,
       })),
     };
+  }
+
+  async getColoniasByDepartment(
+    user: AuthenticatedUser,
+    filters?: AnalyticsFilters,
+  ): Promise<{
+    coloniasByDepartment: DepartmentColoniasStats[];
+    topColonias: TopColoniaOverallItem[];
+  }> {
+    const dashboard = await this.getDashboard(user, filters);
+    return {
+      coloniasByDepartment: dashboard.coloniasByDepartment,
+      topColonias: dashboard.topColonias,
+    };
+  }
+
+  private computeColoniasBreakdown(
+    rows: HeatmapRow[],
+    departments: DepartmentCatalogRow[],
+  ): {
+    coloniasByDepartment: DepartmentColoniasStats[];
+    topColonias: TopColoniaOverallItem[];
+  } {
+    type MutableColoniaBucket = {
+      colonia: string;
+      total: number;
+      pending: number;
+      resolved: number;
+      rejected: number;
+      upvotes: number;
+    };
+
+    type OverallDeptEntry = {
+      departmentCode: string;
+      departmentName: string;
+      colorHex: string;
+      count: number;
+    };
+
+    const deptColoniaMap = new Map<string, Map<string, MutableColoniaBucket>>();
+    const deptTotals = new Map<string, number>();
+
+    for (const dept of departments) {
+      deptColoniaMap.set(dept.id, new Map<string, MutableColoniaBucket>());
+      deptTotals.set(dept.id, 0);
+    }
+
+    const overallMap = new Map<
+      string,
+      {
+        colonia: string;
+        total: number;
+        pending: number;
+        resolved: number;
+        upvotes: number;
+        deptCounts: Map<string, OverallDeptEntry>;
+      }
+    >();
+
+    for (const row of rows) {
+      const lat = Number(row.lat);
+      const lng = Number(row.lng);
+      const colonia = resolveColoniaForReport(row.address_reference, lat, lng);
+      const upvotes = Math.max(1, Number(row.upvotes_count || 1));
+      const isResolved = row.current_status === 'RESUELTO';
+      const isRejected = row.current_status === 'RECHAZADO';
+      const isPending = !isResolved && !isRejected;
+
+      if (!deptColoniaMap.has(row.department_id)) {
+        deptColoniaMap.set(
+          row.department_id,
+          new Map<string, MutableColoniaBucket>(),
+        );
+      }
+      const deptBuckets = deptColoniaMap.get(row.department_id)!;
+      const existingBucket = deptBuckets.get(colonia) ?? {
+        colonia,
+        total: 0,
+        pending: 0,
+        resolved: 0,
+        rejected: 0,
+        upvotes: 0,
+      };
+      existingBucket.total += 1;
+      if (isPending) existingBucket.pending += 1;
+      if (isResolved) existingBucket.resolved += 1;
+      if (isRejected) existingBucket.rejected += 1;
+      existingBucket.upvotes += upvotes;
+      deptBuckets.set(colonia, existingBucket);
+
+      deptTotals.set(
+        row.department_id,
+        (deptTotals.get(row.department_id) ?? 0) + 1,
+      );
+
+      const overallBucket = overallMap.get(colonia) ?? {
+        colonia,
+        total: 0,
+        pending: 0,
+        resolved: 0,
+        upvotes: 0,
+        deptCounts: new Map<string, OverallDeptEntry>(),
+      };
+      overallBucket.total += 1;
+      if (isPending) overallBucket.pending += 1;
+      if (isResolved) overallBucket.resolved += 1;
+      overallBucket.upvotes += upvotes;
+
+      const deptEntry = overallBucket.deptCounts.get(row.department_id) ?? {
+        departmentCode: row.department_code,
+        departmentName: row.department_name,
+        colorHex: row.department_color,
+        count: 0,
+      };
+      deptEntry.count += 1;
+      overallBucket.deptCounts.set(row.department_id, deptEntry);
+      overallMap.set(colonia, overallBucket);
+    }
+
+    const coloniasByDepartment: DepartmentColoniasStats[] = departments.map(
+      (dept) => {
+        const deptBuckets =
+          deptColoniaMap.get(dept.id) ??
+          new Map<string, MutableColoniaBucket>();
+        const buckets = Array.from(deptBuckets.values()).sort((a, b) => {
+          if (b.total !== a.total) return b.total - a.total;
+          if (b.upvotes !== a.upvotes) return b.upvotes - a.upvotes;
+          return a.colonia.localeCompare(b.colonia, 'es');
+        });
+
+        const totalDeptReports = deptTotals.get(dept.id) ?? 0;
+        const colonias: ColoniaStatItem[] = buckets.slice(0, 8).map((b) => ({
+          ...b,
+          sharePct:
+            totalDeptReports > 0
+              ? Math.round((b.total / totalDeptReports) * 1000) / 10
+              : 0,
+        }));
+
+        return {
+          departmentId: dept.id,
+          departmentCode: dept.code,
+          departmentName: dept.name,
+          colorHex: dept.color_hex,
+          totalDepartmentReports: totalDeptReports,
+          distinctColoniasCount: buckets.length,
+          topColonia: colonias[0]?.colonia ?? null,
+          topColoniaCount: colonias[0]?.total ?? 0,
+          colonias,
+        };
+      },
+    );
+
+    const topColonias: TopColoniaOverallItem[] = Array.from(overallMap.values())
+      .sort((a, b) => {
+        if (b.total !== a.total) return b.total - a.total;
+        if (b.upvotes !== a.upvotes) return b.upvotes - a.upvotes;
+        return a.colonia.localeCompare(b.colonia, 'es');
+      })
+      .slice(0, 10)
+      .map((item) => ({
+        colonia: item.colonia,
+        total: item.total,
+        pending: item.pending,
+        resolved: item.resolved,
+        upvotes: item.upvotes,
+        byDepartment: Array.from(item.deptCounts.values()).sort(
+          (a, b) => b.count - a.count,
+        ),
+      }));
+
+    return { coloniasByDepartment, topColonias };
   }
 }

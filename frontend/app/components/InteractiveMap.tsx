@@ -197,6 +197,19 @@ function loadGoogleMapsScript(apiKey: string): Promise<void> {
   return googleMapsLoaderPromise;
 }
 
+function formatColoniaSegment(rawColonia?: string): string | null {
+  const trimmed = rawColonia?.trim();
+  if (!trimmed) return null;
+  if (
+    /^(?:col(?:onia|\.)?|fracc(?:ionamiento|\.)?|residencial|ejido|amp(?:liaci[oó]n|\.)?)\b/i.test(
+      trimmed,
+    )
+  ) {
+    return trimmed;
+  }
+  return `Col. ${trimmed}`;
+}
+
 async function reverseGeocodeNominatim(
   lat: number,
   lng: number,
@@ -213,14 +226,30 @@ async function reverseGeocodeNominatim(
         house_number?: string;
         neighbourhood?: string;
         suburb?: string;
+        quarter?: string;
+        residential?: string;
+        city_district?: string;
+        village?: string;
+        hamlet?: string;
       };
       display_name?: string;
     };
     const road = data.address?.road;
     const num = data.address?.house_number;
-    const col = data.address?.neighbourhood || data.address?.suburb;
+    const col = formatColoniaSegment(
+      data.address?.neighbourhood ||
+        data.address?.suburb ||
+        data.address?.quarter ||
+        data.address?.residential ||
+        data.address?.city_district ||
+        data.address?.village ||
+        data.address?.hamlet,
+    );
     if (road) {
-      return `${road}${num ? ` #${num}` : ''}${col ? `, ${col}` : ''}`;
+      return `${road}${num ? ` #${num}` : ''}${col ? `, ${col}` : ''}, Torreón, Coah.`;
+    }
+    if (col) {
+      return `${col}, Torreón, Coah.`;
     }
     return data.display_name?.split(',').slice(0, 2).join(', ');
   } catch {
@@ -353,10 +382,33 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                     const geoRes = await geocoder.geocode({
                       location: { lat, lng },
                     });
-                    resolved = geoRes?.results?.[0]?.formatted_address
-                      ?.split(',')
-                      .slice(0, 2)
-                      .join(', ');
+                    const firstResult = geoRes?.results?.[0];
+                    const comps: Array<{
+                      long_name: string;
+                      types: string[];
+                    }> = firstResult?.address_components ?? [];
+                    const findComp = (type: string) =>
+                      comps.find((c) => c.types?.includes(type))?.long_name;
+                    const route = findComp('route');
+                    const streetNum = findComp('street_number');
+                    const coloniaComp = formatColoniaSegment(
+                      findComp('sublocality_level_1') ||
+                        findComp('sublocality') ||
+                        findComp('neighborhood'),
+                    );
+                    if (route || coloniaComp) {
+                      const streetPart = route
+                        ? `${route}${streetNum ? ` #${streetNum}` : ''}`
+                        : null;
+                      resolved = [streetPart, coloniaComp, 'Torreón, Coah.']
+                        .filter(Boolean)
+                        .join(', ');
+                    } else {
+                      resolved = firstResult?.formatted_address
+                        ?.split(',')
+                        .slice(0, 2)
+                        .join(', ');
+                    }
                   } catch {
                     resolved = await reverseGeocodeNominatim(lat, lng);
                   }
@@ -519,7 +571,13 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
               : undefined,
             icon: {
               path: g.SymbolPath.CIRCLE,
-              scale: m.selected ? 14 : 11,
+              scale: m.badgeText
+                ? m.selected
+                  ? 17
+                  : 14
+                : m.selected
+                  ? 14
+                  : 11,
               fillColor: m.colorHex || '#155ead',
               fillOpacity: 1,
               strokeColor: m.selected ? '#0e315a' : '#ffffff',

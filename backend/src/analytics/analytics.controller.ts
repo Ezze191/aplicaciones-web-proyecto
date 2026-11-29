@@ -30,4 +30,19 @@ export class AnalyticsController {
       dateTo,
     });
   }
+
+  @Roles('ROLE_ADMIN', 'ROLE_SUPERVISOR')
+  @Get('colonias-by-department')
+  getColoniasByDepartment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('departmentId') departmentId?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+  ) {
+    return this.analyticsService.getColoniasByDepartment(user, {
+      departmentId,
+      dateFrom,
+      dateTo,
+    });
+  }
 }
