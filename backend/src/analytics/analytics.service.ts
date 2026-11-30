@@ -136,6 +136,31 @@ export class AnalyticsService {
       params,
     );
 
+    const deptJoinConditions: string[] = [
+      'ir.department_id = d.id',
+      'ir.master_report_id IS NULL',
+    ];
+    const deptParams: unknown[] = [];
+
+    if (filters?.dateFrom) {
+      deptParams.push(filters.dateFrom);
+      deptJoinConditions.push(
+        `ir.created_at >= $${deptParams.length}::timestamptz`,
+      );
+    }
+    if (filters?.dateTo) {
+      deptParams.push(filters.dateTo);
+      deptJoinConditions.push(
+        `ir.created_at <= $${deptParams.length}::timestamptz`,
+      );
+    }
+
+    let deptWhereSql = '';
+    if (effectiveDeptId) {
+      deptParams.push(effectiveDeptId);
+      deptWhereSql = `WHERE d.id = $${deptParams.length}`;
+    }
+
     const byDepartment = await this.dataSource.query<DepartmentStatRow[]>(
       `
       SELECT
@@ -147,10 +172,12 @@ export class AnalyticsService {
         COUNT(ir.id) FILTER (WHERE ir.current_status = 'RESUELTO') AS resolved,
         COUNT(ir.id) FILTER (WHERE ir.current_status NOT IN ('RESUELTO', 'RECHAZADO')) AS pending
       FROM departments d
-      LEFT JOIN incident_reports ir ON ir.department_id = d.id AND ir.master_report_id IS NULL
+      LEFT JOIN incident_reports ir ON ${deptJoinConditions.join(' AND ')}
+      ${deptWhereSql}
       GROUP BY d.id, d.code, d.name, d.color_hex
       ORDER BY total DESC
       `,
+      deptParams,
     );
 
     const byStatus = await this.dataSource.query<
@@ -200,13 +227,20 @@ export class AnalyticsService {
       params,
     );
 
-    const [crewCountRow] = await this.dataSource.query<{ count: string }[]>(
-      `SELECT COUNT(*) AS count FROM field_crews WHERE is_active = TRUE`,
-    );
+    const [crewCountRow] = effectiveDeptId
+      ? await this.dataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM field_crews WHERE is_active = TRUE AND department_id = $1`,
+          [effectiveDeptId],
+        )
+      : await this.dataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM field_crews WHERE is_active = TRUE`,
+        );
 
-    const visibleDepartments: DepartmentCatalogRow[] = effectiveDeptId
+    const scopedDepartmentStats: DepartmentStatRow[] = effectiveDeptId
       ? byDepartment.filter((d) => d.id === effectiveDeptId)
       : byDepartment;
+
+    const visibleDepartments: DepartmentCatalogRow[] = scopedDepartmentStats;
 
     const { coloniasByDepartment, topColonias } = this.computeColoniasBreakdown(
       reportRows,
@@ -231,7 +265,7 @@ export class AnalyticsService {
         groupedConfirmations: Number(kpiRow?.total_upvotes || 0),
         activeCrewsCount: Number(crewCountRow?.count || 0),
       },
-      byDepartment: byDepartment.map((d) => ({
+      byDepartment: scopedDepartmentStats.map((d) => ({
         id: d.id,
         code: d.code,
         name: d.name,

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
+  AlertTriangle,
   Check,
   Circle,
   Copy,
@@ -11,6 +12,7 @@ import {
   KeyRound,
   Lock,
   MapPin,
+  Pencil,
   PenTool,
   Plus,
   Power,
@@ -149,6 +151,29 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
   const [editWorkerIds, setEditWorkerIds] = useState<string[]>([]);
   const [editWorkerSearch, setEditWorkerSearch] = useState('');
   const [savingWorkers, setSavingWorkers] = useState(false);
+
+  // Filtros de lectura (Read) del listado de flotillas
+  const [crewSearchQuery, setCrewSearchQuery] = useState('');
+  const [crewStatusFilter, setCrewStatusFilter] = useState<
+    'ALL' | 'ACTIVE' | 'INACTIVE'
+  >('ALL');
+
+  // Modal de Editar Flotilla (Update)
+  const [editingCrew, setEditingCrew] = useState<CrewView | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editLeaderFirstName, setEditLeaderFirstName] = useState('');
+  const [editLeaderLastName, setEditLeaderLastName] = useState('');
+  const [editLeaderPhone, setEditLeaderPhone] = useState('');
+  const [editLeaderPassword, setEditLeaderPassword] = useState('');
+  const [editIsActive, setEditIsActive] = useState(true);
+  const [editPolygonPoints, setEditPolygonPoints] = useState<
+    Array<{ lat: number; lng: number }>
+  >([]);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Modal de Eliminar Flotilla (Delete)
+  const [deletingCrew, setDeletingCrew] = useState<CrewView | null>(null);
+  const [deletingInProgress, setDeletingInProgress] = useState(false);
 
   // Credenciales recién creadas para copiar fácilmente
   const [createdCredentials, setCreatedCredentials] = useState<{
@@ -428,6 +453,127 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
     }
   };
 
+  const filteredCrews = useMemo(() => {
+    const q = crewSearchQuery.trim().toLowerCase();
+    return crews.filter((c) => {
+      if (crewStatusFilter === 'ACTIVE' && !c.isActive) return false;
+      if (crewStatusFilter === 'INACTIVE' && c.isActive) return false;
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.departmentCode.toLowerCase().includes(q) ||
+        c.departmentName.toLowerCase().includes(q) ||
+        `${c.leader.firstName} ${c.leader.lastName}`.toLowerCase().includes(q) ||
+        c.leader.email.toLowerCase().includes(q)
+      );
+    });
+  }, [crews, crewSearchQuery, crewStatusFilter]);
+
+  const openEditCrewModal = (crew: CrewView) => {
+    setEditingCrew(crew);
+    setEditName(crew.name);
+    setEditLeaderFirstName(crew.leader.firstName);
+    setEditLeaderLastName(crew.leader.lastName);
+    setEditLeaderPhone(crew.leader.phone || '');
+    setEditLeaderPassword('');
+    setEditIsActive(crew.isActive);
+    const coords =
+      crew.coverageCoordinates.length > 3 &&
+      crew.coverageCoordinates[0].lat ===
+        crew.coverageCoordinates[crew.coverageCoordinates.length - 1].lat &&
+      crew.coverageCoordinates[0].lng ===
+        crew.coverageCoordinates[crew.coverageCoordinates.length - 1].lng
+        ? crew.coverageCoordinates.slice(0, -1)
+        : crew.coverageCoordinates;
+    setEditPolygonPoints(coords);
+  };
+
+  const handleSaveEditCrew = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCrew) return;
+    if (!editName.trim()) {
+      onNotify('error', 'El nombre de la flotilla es obligatorio.');
+      return;
+    }
+    if (editPolygonPoints.length > 0 && editPolygonPoints.length < 3) {
+      onNotify(
+        'error',
+        'El polígono de cobertura requiere al menos 3 vértices.',
+      );
+      return;
+    }
+    if (editLeaderPassword.trim() && editLeaderPassword.trim().length < 8) {
+      onNotify(
+        'error',
+        'Si ingresas una nueva contraseña, debe tener al menos 8 caracteres.',
+      );
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      await apiFetch(`/crews/${editingCrew.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editName.trim(),
+          isActive: editIsActive,
+          leaderFirstName: editLeaderFirstName.trim(),
+          leaderLastName: editLeaderLastName.trim(),
+          leaderPhone: editLeaderPhone.trim(),
+          ...(editLeaderPassword.trim()
+            ? { leaderPassword: editLeaderPassword.trim() }
+            : {}),
+          ...(editPolygonPoints.length >= 3
+            ? { polygonCoordinates: editPolygonPoints }
+            : {}),
+        }),
+      });
+      onNotify(
+        'success',
+        `Flotilla "${editName.trim()}" actualizada correctamente.`,
+      );
+      setEditingCrew(null);
+      await onRefresh();
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof ApiError
+          ? err.message
+          : 'No se pudo actualizar la flotilla.',
+      );
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleConfirmDeleteCrew = async () => {
+    if (!deletingCrew) return;
+    setDeletingInProgress(true);
+    try {
+      const res = await apiFetch<{ message: string }>(
+        `/crews/${deletingCrew.id}`,
+        {
+          method: 'DELETE',
+        },
+      );
+      onNotify(
+        'success',
+        res.message || `Flotilla "${deletingCrew.name}" eliminada.`,
+      );
+      setDeletingCrew(null);
+      await Promise.all([onRefresh(), loadWorkersCatalog(effectiveDepartmentId)]);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof ApiError
+          ? err.message
+          : 'No se pudo eliminar la flotilla.',
+      );
+    } finally {
+      setDeletingInProgress(false);
+    }
+  };
+
   const handleCopyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -533,9 +679,61 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
         />
       </div>
 
+      {/* Barra de búsqueda y filtro de flotillas (Read) */}
+      <div className="bg-white border border-[#dce4ed] rounded-[16px] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+        <div className="flex items-center gap-2 bg-[#f8fafd] border border-[#dce4ed] rounded-xl px-3 h-10 flex-1 max-w-md">
+          <Search className="size-4 text-[#5e7085] shrink-0" />
+          <input
+            type="text"
+            value={crewSearchQuery}
+            onChange={(e) => setCrewSearchQuery(e.target.value)}
+            placeholder="Buscar flotilla, responsable, correo o dependencia..."
+            className="w-full text-xs bg-transparent outline-none"
+          />
+          {crewSearchQuery && (
+            <button
+              type="button"
+              onClick={() => setCrewSearchQuery('')}
+              className="text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 bg-[#f3f6fa] p-1 rounded-xl border border-[#dce4ed]">
+          {(
+            [
+              { id: 'ALL', label: `Todas (${crews.length})` },
+              {
+                id: 'ACTIVE',
+                label: `Activas (${crews.filter((c) => c.isActive).length})`,
+              },
+              {
+                id: 'INACTIVE',
+                label: `Inactivas (${crews.filter((c) => !c.isActive).length})`,
+              },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setCrewStatusFilter(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                crewStatusFilter === tab.id
+                  ? 'bg-[#0e315a] text-white shadow-2xs'
+                  : 'text-[#5e7085] hover:text-[#0e315a]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Tarjetas de flotillas */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {crews.map((crew) => {
+        {filteredCrews.map((crew) => {
           const crewWorkers = crew.workers ?? [];
           return (
             <div
@@ -645,8 +843,16 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
                 </div>
               </div>
 
-              {/* Acciones */}
+              {/* Acciones CRUD */}
               <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => openEditCrewModal(crew)}
+                  className="flex items-center justify-center gap-1.5 h-9 rounded-xl text-xs font-semibold border border-[#dce4ed] bg-white text-[#0e315a] hover:bg-slate-50 cursor-pointer"
+                >
+                  <Pencil className="size-3.5 text-[#155ead]" />
+                  <span>Editar</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => void openManageWorkers(crew)}
@@ -660,12 +866,20 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
                   onClick={() => void handleToggleActive(crew)}
                   className={`flex items-center justify-center gap-1.5 h-9 rounded-xl text-xs font-semibold border cursor-pointer ${
                     crew.isActive
-                      ? 'border-rose-200 text-rose-700 hover:bg-rose-50'
+                      ? 'border-amber-200 text-amber-800 hover:bg-amber-50'
                       : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
                   }`}
                 >
                   <Power className="size-3.5" />
                   <span>{crew.isActive ? 'Desactivar' : 'Reactivar'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeletingCrew(crew)}
+                  className="flex items-center justify-center gap-1.5 h-9 rounded-xl text-xs font-semibold border border-rose-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>Eliminar</span>
                 </button>
               </div>
             </div>
@@ -1237,6 +1451,285 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
                   {savingWorkers ? 'Guardando...' : 'Guardar asignación'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: Editar Flotilla (Update) */}
+      {editingCrew && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-[20px] max-w-[860px] w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-[#dce4ed] flex flex-col gap-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <DepartmentLogo code={editingCrew.departmentCode} size="sm" />
+                <div>
+                  <h3 className="font-bold text-lg text-[#0e315a] flex items-center gap-2">
+                    <Pencil className="size-4 text-[#155ead]" />
+                    <span>Editar Flotilla · {editingCrew.name}</span>
+                  </h3>
+                  <p className="text-xs text-[#5e7085]">
+                    Actualiza nombre, responsable ({editingCrew.leader.email}),
+                    estado y polígono de cobertura.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingCrew(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveEditCrew}
+              className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+            >
+              <div className="flex flex-col gap-3.5">
+                <div>
+                  <label className="text-xs font-bold text-[#172b43]">
+                    Nombre de la flotilla *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="mt-1 w-full h-10 px-3 rounded-[10px] border border-[#dce4ed] text-[13px] outline-none focus:border-[#155ead]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-bold text-[#172b43]">
+                      Nombre del responsable *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editLeaderFirstName}
+                      onChange={(e) => setEditLeaderFirstName(e.target.value)}
+                      className="mt-1 w-full h-10 px-3 rounded-[10px] border border-[#dce4ed] text-[13px] outline-none focus:border-[#155ead]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-[#172b43]">
+                      Apellidos *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editLeaderLastName}
+                      onChange={(e) => setEditLeaderLastName(e.target.value)}
+                      className="mt-1 w-full h-10 px-3 rounded-[10px] border border-[#dce4ed] text-[13px] outline-none focus:border-[#155ead]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-[#172b43]">
+                    Correo de operador (institucional)
+                  </label>
+                  <input
+                    type="text"
+                    disabled
+                    value={editingCrew.leader.email}
+                    className="mt-1 w-full h-10 px-3 rounded-[10px] border border-[#dce4ed] bg-slate-100 text-[#5e7085] text-[12px] font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-[#172b43]">
+                    Teléfono de contacto
+                  </label>
+                  <input
+                    type="tel"
+                    value={editLeaderPhone}
+                    onChange={(e) => setEditLeaderPhone(e.target.value)}
+                    placeholder="8711000099"
+                    className="mt-1 w-full h-10 px-3 rounded-[10px] border border-[#dce4ed] text-[13px] outline-none focus:border-[#155ead]"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#172b43]">
+                      Nueva contraseña (dejar vacío para mantener la actual)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditLeaderPassword(
+                          generateSecurePassword(editingCrew.departmentCode),
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#155ead] hover:underline cursor-pointer"
+                    >
+                      <RefreshCw className="size-3" />
+                      <span>Generar nueva</span>
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={editLeaderPassword}
+                    onChange={(e) => setEditLeaderPassword(e.target.value)}
+                    placeholder="Opcional: mín. 8 caracteres"
+                    className="mt-1 w-full h-10 px-3 rounded-[10px] border border-[#dce4ed] text-[13px] font-mono outline-none focus:border-[#155ead]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between p-3 rounded-xl bg-[#f8fafd] border border-[#dce4ed]">
+                  <div>
+                    <p className="text-xs font-bold text-[#172b43]">
+                      Estado operativo
+                    </p>
+                    <p className="text-[11px] text-[#5e7085]">
+                      {editIsActive
+                        ? 'Recibe asignaciones de órdenes de trabajo'
+                        : 'Pausada temporalmente'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditIsActive((v) => !v)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                      editIsActive
+                        ? 'bg-[#eaf6ef] text-[#18734a] border border-emerald-200'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {editIsActive ? 'ACTIVA' : 'INACTIVA'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-[#172b43]">
+                    Polígono de cobertura ({editPolygonPoints.length} vértices)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditPolygonPoints((prev) => prev.slice(0, -1))
+                      }
+                      disabled={editPolygonPoints.length === 0}
+                      className="text-[11px] font-semibold text-[#5e7085] hover:text-[#172b43] flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                    >
+                      <RotateCcw className="size-3" /> Deshacer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditPolygonPoints([])}
+                      disabled={editPolygonPoints.length === 0}
+                      className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 className="size-3" /> Limpiar
+                    </button>
+                  </div>
+                </div>
+
+                <InteractiveMap
+                  center={
+                    editingCrew.center ?? { lat: 25.5428, lng: -103.4068 }
+                  }
+                  zoom={12}
+                  heightClass="h-[300px]"
+                  editablePolygon={editPolygonPoints}
+                  onEditablePolygonChange={(coords) =>
+                    setEditPolygonPoints(coords)
+                  }
+                  onMapClick={(lat, lng) =>
+                    setEditPolygonPoints((prev) => [...prev, { lat, lng }])
+                  }
+                />
+                <p className="text-[11px] text-[#5e7085]">
+                  Arrastra los vértices para ajustar la cobertura o haz clic en
+                  el mapa para agregar nuevos puntos.
+                </p>
+
+                <div className="mt-auto flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingCrew(null)}
+                    className="px-4 h-10 rounded-xl border border-[#dce4ed] text-xs font-semibold text-[#5e7085] hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingEdit}
+                    className="px-5 h-10 rounded-xl bg-[#155ead] hover:bg-[#124d8f] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {savingEdit ? 'Guardando cambios...' : 'Guardar Cambios'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: Confirmar Eliminación de Flotilla (Delete) */}
+      {deletingCrew && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-[20px] max-w-[440px] w-full p-6 shadow-2xl border border-[#dce4ed] flex flex-col gap-4">
+            <div className="flex items-start justify-between">
+              <div className="size-11 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+                <AlertTriangle className="size-5" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeletingCrew(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="font-bold text-lg text-[#0e315a]">
+                ¿Eliminar flotilla operativa?
+              </h3>
+              <p className="text-xs text-[#5e7085] leading-relaxed">
+                Estás por eliminar la flotilla{' '}
+                <strong className="text-[#172b43]">{deletingCrew.name}</strong>{' '}
+                ({deletingCrew.departmentCode}). Los{' '}
+                <strong>{(deletingCrew.workers ?? []).length}</strong>{' '}
+                trabajador(es) asignados quedarán disponibles en el padrón de la
+                dependencia.
+              </p>
+              {deletingCrew.activeServices > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-semibold">
+                  Nota: Esta flotilla tiene {deletingCrew.activeServices}{' '}
+                  orden(es) activa(s) en curso. Debes finalizarlas antes de
+                  eliminarla definitivamente.
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeletingCrew(null)}
+                className="px-4 h-10 rounded-xl border border-[#dce4ed] text-xs font-semibold text-[#5e7085] hover:bg-slate-50 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deletingInProgress}
+                onClick={() => void handleConfirmDeleteCrew()}
+                className="px-4 h-10 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+              >
+                <Trash2 className="size-3.5" />
+                <span>
+                  {deletingInProgress ? 'Eliminando...' : 'Sí, eliminar flotilla'}
+                </span>
+              </button>
             </div>
           </div>
         </div>

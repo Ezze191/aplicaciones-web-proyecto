@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -84,5 +85,14 @@ export class CrewsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.crewsService.updateCrew(id, dto, user);
+  }
+
+  @Roles('ROLE_ADMIN', 'ROLE_SUPERVISOR')
+  @Delete(':id')
+  remove(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.crewsService.deleteCrew(id, user);
   }
 }
