@@ -90,6 +90,17 @@ export class IncidentReportEntity {
   })
   masterReportId!: string | null;
 
+  @Column({ name: 'is_hidden', type: 'boolean', default: false })
+  isHidden!: boolean;
+
+  @Column({
+    name: 'hidden_at',
+    type: 'timestamptz',
+    nullable: true,
+    default: null,
+  })
+  hiddenAt!: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 

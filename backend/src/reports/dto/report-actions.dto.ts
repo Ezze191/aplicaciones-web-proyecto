@@ -1,4 +1,16 @@
-import { IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
+
+export class ToggleReportVisibilityDto {
+  @IsBoolean({ message: 'El estado de visibilidad debe ser booleano.' })
+  isHidden!: boolean;
+}
 
 export class AssignReportDto {
   @IsUUID('4', { message: 'Debes seleccionar una cuadrilla válida.' })

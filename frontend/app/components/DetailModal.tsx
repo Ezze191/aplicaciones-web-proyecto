@@ -5,6 +5,8 @@ import dynamic from 'next/dynamic';
 import {
   Ban,
   Calendar,
+  Eye,
+  EyeOff,
   MapPin,
   Truck,
   Users,
@@ -62,6 +64,35 @@ export const DetailModal: React.FC<DetailModalProps> = ({
     }
   };
 
+  const handleToggleVisibility = async () => {
+    const nextHidden = !report.isHidden;
+    setLoading(true);
+    try {
+      const updated = await apiFetch<ApiReport>(
+        `/reports/${report.id}/visibility`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ isHidden: nextHidden }),
+        },
+      );
+      onUpdated(
+        updated,
+        nextHidden
+          ? `Folio ${report.folio} ocultado del tablero (conservado en historial y métricas).`
+          : `Folio ${report.folio} restaurado al tablero operativo.`,
+      );
+      onClose();
+    } catch (err) {
+      onError(
+        err instanceof ApiError
+          ? err.message
+          : 'No se pudo actualizar la visibilidad del reporte.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/55 backdrop-blur-xs">
       <div
@@ -82,6 +113,12 @@ export const DetailModal: React.FC<DetailModalProps> = ({
               <span className="text-xs uppercase font-bold tracking-wider text-slate-500">
                 {report.currentStatus.replace('_', ' ')}
               </span>
+              {report.isHidden && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                  <EyeOff className="size-3" />
+                  OCULTO EN TABLERO
+                </span>
+              )}
             </div>
             <h2 className="text-[20px] font-bold text-[#0e315a] leading-tight">
               {report.categoryName}
@@ -275,6 +312,32 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                   ? 'En espera de que la cuadrilla inicie el trabajo'
                   : 'En reparación por la cuadrilla asignada'}
               </span>
+            )}
+
+            {report.currentStatus === 'RESUELTO' && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handleToggleVisibility()}
+                className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  report.isHidden
+                    ? 'text-[#0e315a] bg-[#eaf2fb] hover:bg-[#d8e8f8] border border-[#b8d4f0]'
+                    : 'text-[#172b43] bg-slate-100 hover:bg-slate-200 border border-slate-200'
+                }`}
+                title="Oculta el reporte del tablero sin eliminarlo de la base de datos ni de las métricas"
+              >
+                {report.isHidden ? (
+                  <>
+                    <Eye className="size-3.5" />
+                    <span>Mostrar nuevamente en tablero</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="size-3.5" />
+                    <span>Ocultar reporte resuelto</span>
+                  </>
+                )}
+              </button>
             )}
           </div>
         </div>
