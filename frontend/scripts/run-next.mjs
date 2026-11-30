@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 import os from 'node:os';
 import { resolve } from 'node:path';
 import next from 'next';
@@ -178,7 +179,7 @@ async function startHttpsServer(dev) {
 
   const upgradeHandler = app.getUpgradeHandler();
 
-  const server = https.createServer({ key, cert }, (req, res) => {
+  const requestListener = (req, res) => {
     const reqUrl = req.url || '/';
 
     if (reqUrl.startsWith('/api-proxy/') || reqUrl === '/api-proxy') {
@@ -193,23 +194,49 @@ async function startHttpsServer(dev) {
     }
 
     void handle(req, res);
-  });
+  };
 
-  server.on('upgrade', (req, socket, head) => {
+  const httpServer = http.createServer(requestListener);
+  const httpsServer = https.createServer({ key, cert }, requestListener);
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    void upgradeHandler(req, socket, head);
+  });
+  httpsServer.on('upgrade', (req, socket, head) => {
     void upgradeHandler(req, socket, head);
   });
 
-  server.listen(port, '0.0.0.0', () => {
-    const localUrl = `https://localhost:${port}`;
+  // Multiplexor TCP: acepta tanto http:// como https:// en el mismo puerto 3001
+  const tcpServer = net.createServer((socket) => {
+    socket.once('readable', () => {
+      const chunk = socket.read(1);
+      if (!chunk) {
+        socket.destroy();
+        return;
+      }
+      socket.unshift(chunk);
+      // 0x16 = TLS Handshake (HTTPS / WSS); cualquier otro byte = HTTP / WS plano
+      if (chunk[0] === 0x16) {
+        httpsServer.emit('connection', socket);
+      } else {
+        httpServer.emit('connection', socket);
+      }
+    });
+  });
+
+  tcpServer.listen(port, '0.0.0.0', () => {
+    const localHttpUrl = `http://localhost:${port}`;
+    const localHttpsUrl = `https://localhost:${port}`;
     const networkUrl = `https://${primaryLanIp}:${port}`;
 
     console.log('');
     console.log('==============================================================');
-    console.log(`  S.I.U. Torreón Alerta · Servidor HTTPS (${dev ? 'DEV' : 'PROD'})`);
+    console.log(`  S.I.U. Torreón Alerta · Servidor Dual HTTP/HTTPS (${dev ? 'DEV' : 'PROD'})`);
     console.log('==============================================================');
-    console.log(`  Local:    ${localUrl}`);
-    console.log(`  Red LAN:  ${networkUrl}`);
-    console.log(`  Backend:  http://${backendHost}:${backendPort} (proxy HTTPS activo)`);
+    console.log(`  Local HTTP:   ${localHttpUrl}`);
+    console.log(`  Local HTTPS:  ${localHttpsUrl}`);
+    console.log(`  Red LAN:      ${networkUrl}`);
+    console.log(`  Backend:      http://${backendHost}:${backendPort} (proxy activo)`);
     console.log('');
     console.log('  Escanea este código QR con tu celular (misma red Wi-Fi):');
     console.log('');

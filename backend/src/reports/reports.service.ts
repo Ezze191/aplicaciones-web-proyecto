@@ -43,6 +43,7 @@ import {
 interface DuplicateQueryRow {
   report_id: string;
   folio: string;
+  citizen_id: string | null;
   current_status: ReportStatusEnum;
   risk_level: RiskLevel;
   upvotes_count: number;
@@ -91,6 +92,9 @@ interface EnrichedReportRow {
 export interface ReportView {
   id: string;
   folio: string;
+  citizenId: string | null;
+  isOwnReport: boolean;
+  hasUserUpvoted: boolean;
   departmentId: string;
   departmentCode: string;
   departmentName: string;
@@ -149,7 +153,10 @@ export class ReportsService {
     private readonly storageService: StorageService,
   ) {}
 
-  async checkDuplicates(dto: CheckDuplicatesDto) {
+  async checkDuplicates(
+    dto: CheckDuplicatesDto,
+    currentUser?: AuthenticatedUser,
+  ) {
     const radius = dto.radiusMeters ?? 50;
     const normalizedInputDescription = dto.description?.trim().toLowerCase() ?? '';
 
@@ -158,6 +165,7 @@ export class ReportsService {
       SELECT
         ir.id AS report_id,
         ir.folio,
+        ir.citizen_id,
         ir.current_status,
         ir.risk_level,
         ir.upvotes_count,
@@ -194,6 +202,8 @@ export class ReportsService {
       [dto.lng, dto.lat, dto.categoryId, radius],
     );
 
+    const upvotedSet = await this.getUserUpvotedReportIds(currentUser?.id);
+
     const matches = rows
       .map((r) => {
         const isSameDescription =
@@ -201,10 +211,17 @@ export class ReportsService {
           r.description.trim().toLowerCase() === normalizedInputDescription;
         const isSameRisk = !dto.riskLevel || r.risk_level === dto.riskLevel;
         const isExactDuplicate = isSameDescription && isSameRisk;
+        const isOwnReport = Boolean(
+          currentUser?.id && r.citizen_id && r.citizen_id === currentUser.id,
+        );
+        const hasUserUpvoted = isOwnReport || upvotedSet.has(r.report_id);
 
         return {
           reportId: r.report_id,
           folio: r.folio,
+          citizenId: r.citizen_id,
+          isOwnReport,
+          hasUserUpvoted,
           currentStatus: r.current_status,
           upvotesCount: r.upvotes_count,
           addressReference: r.address_reference,
@@ -235,6 +252,7 @@ export class ReportsService {
   async createReport(
     dto: CreateReportDto,
     user: AuthenticatedUser | undefined,
+    ipAddress = '127.0.0.1',
   ): Promise<ReportView> {
     if (!isWithinTorreonJurisdiction(dto.lat, dto.lng)) {
       throw new BadRequestException(
@@ -362,6 +380,24 @@ export class ReportsService {
         );
       }
 
+      const creatorVoterKey = user?.id ?? ipAddress;
+      if (creatorVoterKey) {
+        await manager.query(
+          `
+          INSERT INTO citizen_upvotes (report_id, device_or_user_id, ip_address)
+          VALUES ($1, $2, $3)
+          ON CONFLICT (report_id, device_or_user_id) DO NOTHING
+          `,
+          [reportId, creatorVoterKey, ipAddress || '0.0.0.0'],
+        );
+        // El trigger trg_increment_report_upvotes incrementa upvotes_count al insertar en citizen_upvotes.
+        // Restablecemos a 1 para que el reporte inicie exactamente con el like inicial del creador.
+        await manager.query(
+          `UPDATE incident_reports SET upvotes_count = 1 WHERE id = $1`,
+          [reportId],
+        );
+      }
+
       return reportId;
     });
 
@@ -395,7 +431,7 @@ export class ReportsService {
       });
     }
 
-    const reportView = await this.getReportViewById(createdId);
+    const reportView = await this.getReportViewById(createdId, user?.id);
     if (!reportView) {
       throw new NotFoundException('No se pudo cargar el reporte creado.');
     }
@@ -571,7 +607,10 @@ export class ReportsService {
       params,
     );
 
-    const mapped = rows.map((row) => this.mapRowToView(row));
+    const upvotedSet = await this.getUserUpvotedReportIds(currentUser?.id);
+    const mapped = rows.map((row) =>
+      this.mapRowToView(row, currentUser?.id, upvotedSet),
+    );
 
     if (query.slaStatus) {
       return mapped.filter((r) => r.slaStatus === query.slaStatus);
@@ -638,10 +677,11 @@ export class ReportsService {
       [user.id],
     );
 
-    return rows.map((row) => this.mapRowToView(row));
+    const upvotedSet = await this.getUserUpvotedReportIds(user.id);
+    return rows.map((row) => this.mapRowToView(row, user.id, upvotedSet));
   }
 
-  async getByFolio(rawFolio: string) {
+  async getByFolio(rawFolio: string, currentUser?: AuthenticatedUser) {
     const folio = rawFolio.trim().toUpperCase();
     if (!FOLIO_REGEX.test(folio)) {
       throw new BadRequestException(
@@ -710,7 +750,8 @@ export class ReportsService {
       throw new NotFoundException(`No se encontró ningún reporte con folio ${folio}.`);
     }
 
-    const report = this.mapRowToView(rows[0]);
+    const upvotedSet = await this.getUserUpvotedReportIds(currentUser?.id);
+    const report = this.mapRowToView(rows[0], currentUser?.id, upvotedSet);
     const history = await this.historyRepo.find({
       where: { reportId: report.id },
       order: { createdAt: 'ASC' },
@@ -743,7 +784,19 @@ export class ReportsService {
       );
     }
 
-    const voterKey = user?.id ?? dto.deviceId?.trim() ?? ipAddress;
+    const trimmedDeviceId = dto.deviceId?.trim();
+    const isOwnReport =
+      Boolean(report.citizenId) &&
+      (report.citizenId === user?.id ||
+        (Boolean(trimmedDeviceId) && report.citizenId === trimmedDeviceId));
+
+    if (isOwnReport) {
+      throw new ConflictException(
+        'Tu reporte ya incluye tu confirmación inicial (+1 al crearlo). No puedes dar un segundo like a tu propio reporte.',
+      );
+    }
+
+    const voterKey = user?.id ?? trimmedDeviceId ?? ipAddress;
 
     const existing = await this.upvotesRepo.findOne({
       where: { reportId, deviceOrUserId: voterKey },
@@ -1066,7 +1119,21 @@ export class ReportsService {
     return updated!;
   }
 
-  private async getReportViewById(reportId: string): Promise<ReportView | null> {
+  private async getUserUpvotedReportIds(
+    userId?: string,
+  ): Promise<Set<string>> {
+    if (!userId) return new Set();
+    const rows = await this.dataSource.query<{ report_id: string }[]>(
+      `SELECT report_id FROM citizen_upvotes WHERE device_or_user_id = $1`,
+      [userId],
+    );
+    return new Set(rows.map((r) => r.report_id));
+  }
+
+  private async getReportViewById(
+    reportId: string,
+    currentUserId?: string,
+  ): Promise<ReportView | null> {
     const rows = await this.dataSource.query<EnrichedReportRow[]>(
       `
       SELECT
@@ -1123,10 +1190,16 @@ export class ReportsService {
       `,
       [reportId],
     );
-    return rows.length > 0 ? this.mapRowToView(rows[0]) : null;
+    if (rows.length === 0) return null;
+    const upvotedSet = await this.getUserUpvotedReportIds(currentUserId);
+    return this.mapRowToView(rows[0], currentUserId, upvotedSet);
   }
 
-  private mapRowToView(row: EnrichedReportRow): ReportView {
+  private mapRowToView(
+    row: EnrichedReportRow,
+    currentUserId?: string,
+    upvotedSet?: Set<string>,
+  ): ReportView {
     const sla = PriorityStrategyResolver.evaluate({
       departmentCode: row.department_code,
       defaultSlaHours: row.department_sla_hours,
@@ -1150,9 +1223,17 @@ export class ReportsService {
       RECHAZADO: 'rechazados',
     };
 
+    const isOwnReport = Boolean(
+      currentUserId && row.citizen_id && row.citizen_id === currentUserId,
+    );
+    const hasUserUpvoted = isOwnReport || Boolean(upvotedSet?.has(row.id));
+
     return {
       id: row.id,
       folio: row.folio,
+      citizenId: row.citizen_id ?? null,
+      isOwnReport,
+      hasUserUpvoted,
       departmentId: row.department_id,
       departmentCode: row.department_code,
       departmentName: row.department_name,

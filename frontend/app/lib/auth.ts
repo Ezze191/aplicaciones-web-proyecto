@@ -271,7 +271,7 @@ export function useRequireAuth(allowedRoles?: AuthUser['role'][]) {
  */
 export function useRedirectIfAuthenticated() {
   const router = useRouter();
-  const [checkingSession, setCheckingSession] = useState(true);
+  const [checkingSession, setCheckingSession] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -283,6 +283,18 @@ export function useRedirectIfAuthenticated() {
         return;
       }
 
+      if (cached) {
+        setAuthCookie(token, expiresAtMs);
+        router.replace(getRedirectForRole(cached.role));
+        return;
+      }
+
+      if (active) setCheckingSession(true);
+
+      const fallbackTimer = setTimeout(() => {
+        if (active) setCheckingSession(false);
+      }, 3000);
+
       try {
         const fresh = await apiFetch<AuthUser>('/auth/me', {
           skipAuthRedirect: true,
@@ -291,20 +303,12 @@ export function useRedirectIfAuthenticated() {
         localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(fresh));
         setAuthCookie(token, expiresAtMs);
         router.replace(getRedirectForRole(fresh.role));
-      } catch (err) {
+      } catch {
         if (!active) return;
-        const status =
-          typeof err === 'object' && err !== null && 'status' in err
-            ? Number((err as { status?: number }).status)
-            : 0;
-        if (status === 401 || status === 403 || !cached) {
-          clearSession();
-          setCheckingSession(false);
-          return;
-        }
-        // Si el backend no responde temporalmente pero el token aún no vence, restaurar panel
-        setAuthCookie(token, expiresAtMs);
-        router.replace(getRedirectForRole(cached.role));
+        clearSession();
+        setCheckingSession(false);
+      } finally {
+        clearTimeout(fallbackTimer);
       }
     }
 

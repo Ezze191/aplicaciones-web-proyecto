@@ -607,7 +607,7 @@ export class CrewsService {
     const updates: string[] = [];
     const params: unknown[] = [];
 
-    if (dto.name !== undefined) {
+    if (dto.name !== undefined && dto.name.trim()) {
       params.push(dto.name.trim());
       updates.push(`name = $${params.length}`);
     }
@@ -617,19 +617,78 @@ export class CrewsService {
       updates.push(`is_active = $${params.length}`);
     }
 
-    if (dto.polygonCoordinates) {
+    if (dto.polygonCoordinates && dto.polygonCoordinates.length >= 3) {
       const wkt = this.buildPolygonWkt(dto.polygonCoordinates);
       params.push(wkt);
       updates.push(`coverage_polygon = ST_GeomFromText($${params.length}, 4326)`);
     }
 
-    if (updates.length > 0) {
-      params.push(crewId);
-      await this.dataSource.query(
-        `UPDATE field_crews SET ${updates.join(', ')} WHERE id = $${params.length}`,
-        params,
-      );
+    const leaderUpdates: string[] = [];
+    const leaderParams: unknown[] = [];
+
+    if (dto.leaderFirstName !== undefined && dto.leaderFirstName.trim()) {
+      leaderParams.push(dto.leaderFirstName.trim());
+      leaderUpdates.push(`first_name = $${leaderParams.length}`);
     }
+
+    if (dto.leaderLastName !== undefined && dto.leaderLastName.trim()) {
+      leaderParams.push(dto.leaderLastName.trim());
+      leaderUpdates.push(`last_name = $${leaderParams.length}`);
+    }
+
+    if (dto.leaderPhone !== undefined) {
+      leaderParams.push(dto.leaderPhone.trim() || null);
+      leaderUpdates.push(`phone = $${leaderParams.length}`);
+    }
+
+    if (dto.leaderPassword && dto.leaderPassword.trim().length >= 8) {
+      const hash = await bcrypt.hash(dto.leaderPassword.trim(), 10);
+      leaderParams.push(hash);
+      leaderUpdates.push(`password_hash = $${leaderParams.length}`);
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      if (updates.length > 0) {
+        const crewParams = [...params, crewId];
+        await manager.query(
+          `UPDATE field_crews SET ${updates.join(', ')} WHERE id = $${crewParams.length}`,
+          crewParams,
+        );
+      }
+
+      if (leaderUpdates.length > 0 && crew.leaderUserId) {
+        const userParams = [...leaderParams, crew.leaderUserId];
+        await manager.query(
+          `UPDATE users SET ${leaderUpdates.join(', ')} WHERE id = $${userParams.length}`,
+          userParams,
+        );
+      }
+
+      if (dto.workerIds !== undefined) {
+        await manager.query(
+          `
+          UPDATE department_workers
+          SET crew_id = NULL
+          WHERE crew_id = $1
+            AND department_id = $2
+          `,
+          [crew.id, crew.departmentId],
+        );
+
+        if (dto.workerIds.length > 0) {
+          await manager.query(
+            `
+            UPDATE department_workers
+            SET crew_id = $1
+            WHERE id = ANY($2::uuid[])
+              AND department_id = $3
+              AND is_active = TRUE
+            `,
+            [crew.id, dto.workerIds, crew.departmentId],
+          );
+        }
+      }
+    });
 
     const all = await this.listCrews(user, { departmentId: crew.departmentId });
     const updated = all.find((c) => c.id === crewId);
@@ -637,6 +696,77 @@ export class CrewsService {
       throw new NotFoundException('Flotilla no encontrada tras actualización.');
     }
     return updated;
+  }
+
+  async deleteCrew(
+    crewId: string,
+    user: AuthenticatedUser,
+  ): Promise<{ deleted: boolean; id: string; message: string }> {
+    const crew = await this.crewsRepo.findOne({ where: { id: crewId } });
+    if (!crew) {
+      throw new NotFoundException('Flotilla operativa no encontrada.');
+    }
+
+    if (
+      user.role === 'ROLE_SUPERVISOR' &&
+      crew.departmentId !== user.departmentId
+    ) {
+      throw new ForbiddenException(
+        'No puedes eliminar flotillas de otra dependencia.',
+      );
+    }
+
+    const activeOrdersRows = await this.dataSource.query<{ count: string }[]>(
+      `
+      SELECT COUNT(*) AS count
+      FROM work_orders
+      WHERE crew_id = $1 AND status <> 'FINALIZADA'
+      `,
+      [crew.id],
+    );
+    const activeOrdersCount = Number(activeOrdersRows[0]?.count || 0);
+    if (activeOrdersCount > 0) {
+      throw new ConflictException(
+        `No se puede eliminar la flotilla "${crew.name}" porque tiene ${activeOrdersCount} orden(es) de trabajo activa(s) en curso. Finalízalas o desactiva la flotilla.`,
+      );
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        `UPDATE department_workers SET crew_id = NULL WHERE crew_id = $1`,
+        [crew.id],
+      );
+
+      await manager.query(
+        `DELETE FROM work_orders WHERE crew_id = $1`,
+        [crew.id],
+      );
+
+      await manager.query(
+        `DELETE FROM field_crews WHERE id = $1`,
+        [crew.id],
+      );
+
+      if (crew.leaderUserId) {
+        await manager.query(
+          `
+          UPDATE users
+          SET is_active = FALSE
+          WHERE id = $1
+            AND NOT EXISTS (
+              SELECT 1 FROM field_crews WHERE leader_user_id = $1
+            )
+          `,
+          [crew.leaderUserId],
+        );
+      }
+    });
+
+    return {
+      deleted: true,
+      id: crew.id,
+      message: `La flotilla "${crew.name}" fue eliminada correctamente.`,
+    };
   }
 
   private buildPolygonWkt(points: PolygonPointDto[]): string {

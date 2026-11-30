@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   Calendar,
   Camera,
+  CheckCircle2,
   ExternalLink,
   MapPin,
   Maximize2,
@@ -19,6 +20,7 @@ import { DepartmentLogo } from './DepartmentLogo';
 
 interface ReportMapModalProps {
   report: ApiReport | null;
+  currentUserId?: string | null;
   mode: 'mini' | 'expanded';
   onModeChange: (mode: 'mini' | 'expanded') => void;
   onClose: () => void;
@@ -72,6 +74,7 @@ function getRiskClasses(risk: ApiReport['riskLevel']): string {
 
 export const ReportMapModal: React.FC<ReportMapModalProps> = ({
   report,
+  currentUserId,
   mode,
   onModeChange,
   onClose,
@@ -83,6 +86,10 @@ export const ReportMapModal: React.FC<ReportMapModalProps> = ({
   const isActive =
     report.currentStatus !== 'RESUELTO' && report.currentStatus !== 'RECHAZADO';
   const isExpanded = mode === 'expanded';
+  const isOwnReport =
+    Boolean(report.isOwnReport) ||
+    Boolean(currentUserId && report.citizenId && report.citizenId === currentUserId);
+  const hasUserUpvoted = isOwnReport || Boolean(report.hasUserUpvoted);
 
   return (
     <div
@@ -329,15 +336,31 @@ export const ReportMapModal: React.FC<ReportMapModalProps> = ({
 
           <div className="flex items-center gap-2">
             {isActive && (
-              <button
-                type="button"
-                disabled={upvoting}
-                onClick={() => onUpvote(report.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#edf5ff] text-[#155ead] hover:bg-[#dcebff] cursor-pointer disabled:opacity-60"
-              >
-                <ThumbsUp className="size-3.5" />
-                <span>Sigue ahí (+1)</span>
-              </button>
+              hasUserUpvoted ? (
+                <span
+                  title={
+                    isOwnReport
+                      ? 'Tu reporte ya incluye tu like inicial (+1 al crearlo)'
+                      : 'Ya confirmaste este reporte'
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 select-none"
+                >
+                  <CheckCircle2 className="size-3.5 shrink-0" />
+                  <span>
+                    {isOwnReport ? 'Tu reporte (+1 inicial)' : 'Ya confirmaste'}
+                  </span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={upvoting}
+                  onClick={() => onUpvote(report.id)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#edf5ff] text-[#155ead] hover:bg-[#dcebff] cursor-pointer disabled:opacity-60"
+                >
+                  <ThumbsUp className="size-3.5" />
+                  <span>Sigue ahí (+1)</span>
+                </button>
+              )
             )}
 
             {!isExpanded ? (

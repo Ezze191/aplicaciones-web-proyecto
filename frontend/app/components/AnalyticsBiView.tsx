@@ -35,46 +35,42 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
   const [selectedDeptTab, setSelectedDeptTab] = useState<string>('ALL');
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
 
-  if (loading && !analytics) {
-    return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[1, 2, 3, 4].map((i) => (
-          <div
-            key={i}
-            className="h-28 rounded-[16px] bg-white border border-[#dce4ed] animate-pulse"
-          />
-        ))}
-      </div>
-    );
-  }
-
-  if (!analytics) {
-    return (
-      <div className="bg-white border border-[#dce4ed] rounded-[16px] p-8 text-center text-sm text-[#5e7085]">
-        No hay datos analíticos disponibles aún.
-      </div>
-    );
-  }
-
-  const {
-    kpis,
-    byDepartment,
-    byStatus,
-    byRiskLevel,
-    heatmapPoints,
-    coloniasByDepartment = [],
-    topColonias = [],
-  } = analytics;
+  const byDepartment = analytics?.byDepartment ?? [];
+  const byStatus = analytics?.byStatus ?? [];
+  const byRiskLevel = analytics?.byRiskLevel ?? [];
+  const heatmapPoints = analytics?.heatmapPoints ?? [];
+  const coloniasByDepartment = analytics?.coloniasByDepartment ?? [];
+  const topColonias = analytics?.topColonias ?? [];
 
   const maxDeptTotal = Math.max(1, ...byDepartment.map((d) => d.total));
-  const hasMultipleDepartments = coloniasByDepartment.length > 1;
+  const hasMultipleDepartments =
+    byDepartment.length > 1 || coloniasByDepartment.length > 1;
+
+  const effectiveSelectedDeptTab = React.useMemo(() => {
+    if (!hasMultipleDepartments) {
+      return (
+        byDepartment[0]?.id ?? coloniasByDepartment[0]?.departmentId ?? 'ALL'
+      );
+    }
+    if (selectedDeptTab === 'ALL') return 'ALL';
+    const exists =
+      byDepartment.some((d) => d.id === selectedDeptTab) ||
+      coloniasByDepartment.some((d) => d.departmentId === selectedDeptTab);
+    return exists ? selectedDeptTab : 'ALL';
+  }, [
+    hasMultipleDepartments,
+    byDepartment,
+    coloniasByDepartment,
+    selectedDeptTab,
+  ]);
 
   const activeDepartmentCard: DepartmentColoniasStats | null =
     !hasMultipleDepartments
       ? (coloniasByDepartment[0] ?? null)
-      : selectedDeptTab !== 'ALL'
-        ? (coloniasByDepartment.find((d) => d.departmentId === selectedDeptTab) ??
-          null)
+      : effectiveSelectedDeptTab !== 'ALL'
+        ? (coloniasByDepartment.find(
+            (d) => d.departmentId === effectiveSelectedDeptTab,
+          ) ?? null)
         : null;
 
   const maxOverallColoniaTotal = Math.max(
@@ -89,20 +85,38 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
   }, [byDepartment]);
 
   const activeDeptCode = React.useMemo(() => {
-    if (selectedDeptTab === 'ALL') return null;
+    if (!hasMultipleDepartments) {
+      return (
+        byDepartment[0]?.code ??
+        coloniasByDepartment[0]?.departmentCode ??
+        null
+      );
+    }
+    if (effectiveSelectedDeptTab === 'ALL') return null;
     const foundCol = coloniasByDepartment.find(
-      (d) => d.departmentId === selectedDeptTab,
+      (d) => d.departmentId === effectiveSelectedDeptTab,
     );
     if (foundCol) return foundCol.departmentCode;
-    const foundDept = byDepartment.find((d) => d.id === selectedDeptTab);
+    const foundDept = byDepartment.find(
+      (d) => d.id === effectiveSelectedDeptTab,
+    );
     return foundDept ? foundDept.code : null;
-  }, [selectedDeptTab, coloniasByDepartment, byDepartment]);
+  }, [
+    hasMultipleDepartments,
+    effectiveSelectedDeptTab,
+    coloniasByDepartment,
+    byDepartment,
+  ]);
 
   const activeDeptName = React.useMemo(() => {
     if (!activeDeptCode) return 'Todas las dependencias';
     const found = byDepartment.find((d) => d.code === activeDeptCode);
-    return found ? found.name : activeDeptCode;
-  }, [activeDeptCode, byDepartment]);
+    if (found) return found.name;
+    const foundCol = coloniasByDepartment.find(
+      (d) => d.departmentCode === activeDeptCode,
+    );
+    return foundCol ? foundCol.departmentName : activeDeptCode;
+  }, [activeDeptCode, byDepartment, coloniasByDepartment]);
 
   const filteredHeatmapPoints = React.useMemo(() => {
     if (!activeDeptCode) return heatmapPoints;
@@ -146,6 +160,29 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
   }, [selectedPoint, filteredHeatmapPoints, activeDeptCode]);
 
   const mapZoom = selectedPoint ? 15 : activeDeptCode ? 13 : 12;
+
+  if (loading && !analytics) {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="h-28 rounded-[16px] bg-white border border-[#dce4ed] animate-pulse"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (!analytics) {
+    return (
+      <div className="bg-white border border-[#dce4ed] rounded-[16px] p-8 text-center text-sm text-[#5e7085]">
+        No hay datos analíticos disponibles aún.
+      </div>
+    );
+  }
+
+  const { kpis } = analytics;
 
   return (
     <div className="flex flex-col gap-5">
@@ -234,7 +271,7 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
                 type="button"
                 onClick={() => setSelectedDeptTab('ALL')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  selectedDeptTab === 'ALL'
+                  effectiveSelectedDeptTab === 'ALL'
                     ? 'bg-[#0e315a] text-white shadow-2xs'
                     : 'text-[#5e7085] hover:text-[#0e315a]'
                 }`}
@@ -242,7 +279,8 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
                 Comparativa General
               </button>
               {coloniasByDepartment.map((dept) => {
-                const isSelected = selectedDeptTab === dept.departmentId;
+                const isSelected =
+                  effectiveSelectedDeptTab === dept.departmentId;
                 return (
                   <button
                     key={dept.departmentId}
@@ -652,7 +690,7 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
                     setSelectedPointId(null);
                   }}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    selectedDeptTab === 'ALL'
+                    effectiveSelectedDeptTab === 'ALL'
                       ? 'bg-[#0e315a] text-white shadow-2xs'
                       : 'text-[#5e7085] hover:text-[#0e315a]'
                   }`}
@@ -661,7 +699,7 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
                 </button>
                 {coloniasByDepartment.map((dept) => {
                   const isSelected =
-                    selectedDeptTab === dept.departmentId ||
+                    effectiveSelectedDeptTab === dept.departmentId ||
                     activeDeptCode === dept.departmentCode;
                   return (
                     <button
@@ -749,23 +787,68 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-[15px] text-[#0e315a] flex items-center gap-2">
                 <Activity className="size-4 text-[#155ead]" />
-                <span>Distribución por Dependencia</span>
+                <span>
+                  {hasMultipleDepartments
+                    ? 'Distribución por Dependencia'
+                    : 'Resumen de Dependencia'}
+                </span>
               </h3>
               <span className="text-[10px] text-[#5e7085]">
-                Haz clic para filtrar el mapa
+                {hasMultipleDepartments
+                  ? 'Haz clic para filtrar el mapa'
+                  : 'Dependencia asignada'}
               </span>
             </div>
             <div className="flex flex-col gap-2">
               {byDepartment.map((dept) => {
                 const pct = Math.round((dept.total / maxDeptTotal) * 100);
                 const isSelected =
-                  selectedDeptTab === dept.id || activeDeptCode === dept.code;
+                  effectiveSelectedDeptTab === dept.id ||
+                  activeDeptCode === dept.code;
+
+                if (!hasMultipleDepartments) {
+                  return (
+                    <div
+                      key={dept.id}
+                      className="w-full text-left p-3 rounded-[12px] border border-[#0e315a] bg-[#f8fafd] shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between text-xs mb-1.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="size-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: dept.colorHex }}
+                          />
+                          <span className="font-semibold text-[#172b43] truncate">
+                            {dept.code} · {dept.name}
+                          </span>
+                        </div>
+                        <span className="font-bold text-[#0e315a] shrink-0">
+                          {dept.total}
+                        </span>
+                      </div>
+                      <div className="w-full h-2 bg-[#edf2f7] rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${dept.total > 0 ? pct : 0}%`,
+                            backgroundColor: dept.colorHex,
+                          }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[10px] text-[#5e7085] mt-1.5">
+                        <span>{dept.resolved} resueltos</span>
+                        <span>{dept.pending} pendientes</span>
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <button
                     key={dept.id}
                     type="button"
                     onClick={() => {
-                      if (isSelected && selectedDeptTab !== 'ALL') {
+                      if (isSelected && effectiveSelectedDeptTab !== 'ALL') {
                         setSelectedDeptTab('ALL');
                       } else {
                         setSelectedDeptTab(dept.id);

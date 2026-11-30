@@ -39,17 +39,26 @@ export class ReportsController {
 
   @Public()
   @Post('check-duplicates')
-  checkDuplicates(@Body() dto: CheckDuplicatesDto) {
-    return this.reportsService.checkDuplicates(dto);
+  checkDuplicates(
+    @Body() dto: CheckDuplicatesDto,
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.reportsService.checkDuplicates(dto, user);
   }
 
   @Public()
   @Post()
   create(
     @Body() dto: CreateReportDto,
+    @Req() req: Request,
     @CurrentUser() user?: AuthenticatedUser,
   ) {
-    return this.reportsService.createReport(dto, user);
+    const forwarded = req.headers['x-forwarded-for'];
+    const ip =
+      (Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(',')[0]) ||
+      req.ip ||
+      '127.0.0.1';
+    return this.reportsService.createReport(dto, user, ip.trim());
   }
 
   @Public()
@@ -68,8 +77,11 @@ export class ReportsController {
 
   @Public()
   @Get('folio/:folio')
-  getByFolio(@Param('folio') folio: string) {
-    return this.reportsService.getByFolio(folio);
+  getByFolio(
+    @Param('folio') folio: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.reportsService.getByFolio(folio, user);
   }
 
   @Public()

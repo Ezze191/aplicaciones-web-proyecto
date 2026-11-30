@@ -155,11 +155,12 @@ describe('AnalyticsService', () => {
     expect(result.topColonias[0].byDepartment).toHaveLength(2);
   });
 
-  it('scopes coloniasByDepartment to supervisor department automatically', async () => {
-    const service = new AnalyticsService(createMockDataSource());
+  it('scopes coloniasByDepartment and byDepartment to supervisor department automatically', async () => {
+    const mockDs = createMockDataSource();
+    const service = new AnalyticsService(mockDs);
     const simasSupervisor: AuthenticatedUser = {
       id: 'sup-sim',
-      email: 'admin@simas.com.mx',
+      email: 'supervisor.simas@torreon.gob.mx',
       firstName: 'Supervisor',
       lastName: 'SIMAS',
       role: 'ROLE_SUPERVISOR',
@@ -167,8 +168,10 @@ describe('AnalyticsService', () => {
       departmentCode: 'SIM',
     };
 
-    const result = await service.getColoniasByDepartment(simasSupervisor);
+    const result = await service.getDashboard(simasSupervisor);
 
+    expect(result.byDepartment).toHaveLength(1);
+    expect(result.byDepartment[0].code).toBe('SIM');
     expect(result.coloniasByDepartment).toHaveLength(1);
     expect(result.coloniasByDepartment[0].departmentCode).toBe('SIM');
   });
