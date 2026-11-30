@@ -1,13 +1,14 @@
 'use client';
 
 import React from 'react';
-import { MapPin, MoreHorizontal, Truck, Users } from 'lucide-react';
+import { EyeOff, MapPin, MoreHorizontal, Truck, Users } from 'lucide-react';
 import { ApiReport } from '../lib/api';
 
 interface ReportCardProps {
   report: ApiReport;
   onDispatch: (report: ApiReport) => void;
   onViewDetail: (report: ApiReport) => void;
+  onToggleHideResolved?: (report: ApiReport) => void;
   onDragStart?: (e: React.DragEvent<HTMLDivElement>, report: ApiReport) => void;
   onDragEnd?: () => void;
 }
@@ -16,6 +17,7 @@ export const ReportCard: React.FC<ReportCardProps> = ({
   report,
   onDispatch,
   onViewDetail,
+  onToggleHideResolved,
   onDragStart,
   onDragEnd,
 }) => {
@@ -144,15 +146,31 @@ export const ReportCard: React.FC<ReportCardProps> = ({
           <p className="text-[#5e7085] text-[10px] font-semibold truncate">
             {report.assignedCrewName ?? 'Sin cuadrilla asignada'}
           </p>
-          <button
-            type="button"
-            onClick={() => onViewDetail(report)}
-            className="text-[12px] font-semibold text-[#155ead] text-left hover:underline cursor-pointer"
-          >
-            {report.kanbanStatus === 'resueltos'
-              ? 'Ver evidencia de cierre →'
-              : 'Ver detalle del reporte →'}
-          </button>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => onViewDetail(report)}
+              className="text-[12px] font-semibold text-[#155ead] text-left hover:underline cursor-pointer"
+            >
+              {report.kanbanStatus === 'resueltos'
+                ? 'Ver evidencia de cierre →'
+                : 'Ver detalle del reporte →'}
+            </button>
+            {report.kanbanStatus === 'resueltos' && onToggleHideResolved && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleHideResolved(report);
+                }}
+                title="Ocultar reporte resuelto del tablero sin eliminarlo"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-[#5e7085] hover:text-[#0e315a] hover:bg-[#edf2f7] border border-transparent hover:border-[#dce4ed] transition-all cursor-pointer shrink-0"
+              >
+                <EyeOff className="size-3.5" />
+                <span>Ocultar</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

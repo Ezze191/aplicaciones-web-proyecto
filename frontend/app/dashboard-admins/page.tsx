@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { AnalyticsBiView } from '../components/AnalyticsBiView';
 import { AppLoader } from '../components/AppLoader';
 import { CrewsManagementView } from '../components/CrewsManagementView';
@@ -53,6 +53,7 @@ export default function DashboardAdminsPage() {
     'all' | 'critico' | 'en_riesgo' | 'a_tiempo'
   >('all');
   const [showRejected, setShowRejected] = useState(false);
+  const [showHiddenResolved, setShowHiddenResolved] = useState(false);
 
   const [dispatchReport, setDispatchReport] = useState<ApiReport | null>(null);
   const [detailReport, setDetailReport] = useState<ApiReport | null>(null);
@@ -109,7 +110,9 @@ export default function DashboardAdminsPage() {
           : '';
 
       const [reportsList, crewsList, analyticsData] = await Promise.all([
-        apiFetch<ApiReport[]>(`/reports?limit=200${deptParam}`),
+        apiFetch<ApiReport[]>(
+          `/reports?limit=200&includeHidden=true${deptParam}`,
+        ),
         apiFetch<CrewView[]>(
           `/crews${
             effectiveDeptId !== 'ALL'
@@ -229,7 +232,18 @@ export default function DashboardAdminsPage() {
   ]);
 
   const kanbanReports = useMemo(
-    () => filteredReports.filter((r) => r.currentStatus !== 'RECHAZADO'),
+    () =>
+      filteredReports.filter(
+        (r) => r.currentStatus !== 'RECHAZADO' && !r.isHidden,
+      ),
+    [filteredReports],
+  );
+
+  const hiddenResolvedReports = useMemo(
+    () =>
+      filteredReports.filter(
+        (r) => r.currentStatus === 'RESUELTO' && Boolean(r.isHidden),
+      ),
     [filteredReports],
   );
 
@@ -263,6 +277,75 @@ export default function DashboardAdminsPage() {
     showToast(
       'Solo la cuadrilla asignada puede avanzar el reporte a En Reparación y Resuelto.',
     );
+  };
+
+  const handleToggleReportVisibility = async (
+    report: ApiReport,
+    nextHidden: boolean,
+  ) => {
+    try {
+      const updated = await apiFetch<ApiReport>(
+        `/reports/${report.id}/visibility`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ isHidden: nextHidden }),
+        },
+      );
+      setReports((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      showToast(
+        nextHidden
+          ? `Folio ${report.folio} ocultado del tablero (conservado sin eliminar).`
+          : `Folio ${report.folio} restaurado al tablero operativo.`,
+      );
+    } catch (err) {
+      setAlertState({
+        open: true,
+        type: 'error',
+        title: 'Visibilidad de reporte',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'No se pudo cambiar la visibilidad del reporte.',
+      });
+    }
+  };
+
+  const handleHideAllResolved = async () => {
+    const visibleResolved = kanbanReports.filter(
+      (r) => r.currentStatus === 'RESUELTO' && !r.isHidden,
+    );
+    if (visibleResolved.length === 0) return;
+    try {
+      const updatedList = await Promise.all(
+        visibleResolved.map((r) =>
+          apiFetch<ApiReport>(`/reports/${r.id}/visibility`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isHidden: true }),
+          }),
+        ),
+      );
+      const updatedMap = new Map(updatedList.map((u) => [u.id, u]));
+      setReports((prev) => prev.map((item) => updatedMap.get(item.id) ?? item));
+      showToast(
+        `${updatedList.length} ${
+          updatedList.length === 1
+            ? 'reporte resuelto ocultado'
+            : 'reportes resueltos ocultados'
+        } del tablero (conservados en historial y analítica).`,
+      );
+    } catch (err) {
+      setAlertState({
+        open: true,
+        type: 'error',
+        title: 'Visibilidad de reportes',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'No se pudieron ocultar los reportes resueltos.',
+      });
+    }
   };
 
   const handleExportCsv = () => {
@@ -386,7 +469,88 @@ export default function DashboardAdminsPage() {
               onDispatch={(r) => setDispatchReport(r)}
               onViewDetail={(r) => setDetailReport(r)}
               onDropTransition={(r, col) => void handleDropTransition(r, col)}
+              onToggleHideResolved={(r) =>
+                void handleToggleReportVisibility(r, true)
+              }
+              onHideAllResolved={() => void handleHideAllResolved()}
             />
+
+            {hiddenResolvedReports.length > 0 && (
+              <div className="bg-white border border-[#dce4ed] rounded-[16px] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowHiddenResolved((v) => !v)}
+                    className="inline-flex items-center gap-2 text-xs font-bold text-[#0e315a] hover:underline cursor-pointer"
+                  >
+                    {showHiddenResolved ? (
+                      <EyeOff className="size-3.5 text-[#5e7085]" />
+                    ) : (
+                      <Eye className="size-3.5 text-[#155ead]" />
+                    )}
+                    <span>
+                      {showHiddenResolved
+                        ? `Ocultar bandeja de resueltos archivados (${hiddenResolvedReports.length})`
+                        : `Ver reportes resueltos ocultos (${hiddenResolvedReports.length})`}
+                    </span>
+                  </button>
+                  <span className="text-[11px] text-[#5e7085]">
+                    Conservados sin eliminar en base de datos, historial y analítica BI
+                  </span>
+                </div>
+
+                {showHiddenResolved && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+                    {hiddenResolvedReports.map((r) => (
+                      <div
+                        key={r.id}
+                        className="p-3.5 rounded-xl border border-[#dce4ed] bg-[#f8fafd] flex flex-col justify-between gap-2.5"
+                      >
+                        <div
+                          onClick={() => setDetailReport(r)}
+                          className="cursor-pointer space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-[#18734a]">
+                              {r.folio} · RESUELTO
+                            </p>
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-[#dce4ed] text-[#5e7085]">
+                              Oculto
+                            </span>
+                          </div>
+                          <p className="text-sm font-semibold text-[#172b43]">
+                            {r.categoryName}
+                          </p>
+                          <p className="text-xs text-[#5e7085] line-clamp-2">
+                            {r.addressReference}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#e6edf5]">
+                          <button
+                            type="button"
+                            onClick={() => setDetailReport(r)}
+                            className="text-[11px] font-semibold text-[#155ead] hover:underline cursor-pointer"
+                          >
+                            Ver evidencia →
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleToggleReportVisibility(r, false)
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#0e315a] bg-white hover:bg-[#eaf2fb] border border-[#dce4ed] transition-colors cursor-pointer"
+                          >
+                            <Eye className="size-3" />
+                            <span>Mostrar en tablero</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {rejectedReports.length > 0 && (
               <div className="bg-white border border-[#dce4ed] rounded-[16px] p-4">

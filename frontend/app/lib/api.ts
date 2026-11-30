@@ -89,6 +89,8 @@ export interface ApiReport {
   workOrderNotes: string | null;
   beforeImageUrl: string | null;
   afterImageUrl: string | null;
+  isHidden?: boolean;
+  hiddenAt?: string | null;
   createdAt: string;
   resolvedAt: string | null;
 }
@@ -185,6 +187,8 @@ export interface WorkOrderView {
   priorityScore: number;
   beforeImageUrl: string | null;
   afterImageUrl: string | null;
+  isHidden?: boolean;
+  hiddenAt?: string | null;
   createdAt: string;
   resolvedAt: string | null;
 }

@@ -8,7 +8,11 @@ jest.mock('../notifications/notifications.service', () => ({
   NotificationsService: class {},
 }));
 
-import { ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { ReportsService } from './reports.service';
 import { ReportStatusEnum, RiskLevel } from './entities/incident-report.entity';
 
@@ -293,5 +297,161 @@ describe('ReportsService - Like al crear y bloqueo de segundo like propio', () =
         '127.0.0.2',
       ),
     ).rejects.toThrow(ConflictException);
+  });
+
+  describe('Ocultar reporte resuelto sin eliminarlo', () => {
+    const adminUser = {
+      ...creatorUser,
+      id: 'admin-1',
+      email: 'admin@torreon.gob.mx',
+      role: 'ROLE_ADMIN',
+      roleLabel: 'Admin',
+      permissions: ['*'],
+    };
+
+    const supervisorSimas = {
+      ...creatorUser,
+      id: 'sup-sim-1',
+      email: 'supervisor.simas@torreon.gob.mx',
+      role: 'ROLE_SUPERVISOR',
+      roleLabel: 'Supervisor',
+      departmentId: 'dept-sim',
+      departmentCode: 'SIM',
+    };
+
+    it('oculta un reporte RESUELTO actualizando is_hidden sin eliminar el registro', async () => {
+      const { service, reportsRepo, dataSource } = buildService();
+
+      reportsRepo.findOne.mockResolvedValueOnce({
+        id: 'rep-res-1',
+        folio: 'SIM-2026-0099',
+        departmentId: 'dept-sim',
+        currentStatus: 'RESUELTO' as ReportStatusEnum,
+      });
+
+      const executedQueries: Array<{ sql: string; params: unknown[] }> = [];
+      dataSource.transaction.mockImplementation(async (cb) =>
+        cb({
+          query: jest.fn((sql: string, params: unknown[]) => {
+            executedQueries.push({ sql, params });
+            return Promise.resolve([]);
+          }),
+        }),
+      );
+
+      dataSource.query
+        .mockResolvedValueOnce([
+          {
+            id: 'rep-res-1',
+            folio: 'SIM-2026-0099',
+            citizen_id: creatorUser.id,
+            department_id: 'dept-sim',
+            department_code: 'SIM',
+            department_name: 'SIMAS',
+            department_color: '#0284C7',
+            department_sla_hours: 24,
+            category_id: 'cat-1',
+            category_name: 'Fuga de Agua Potable',
+            category_weight: 4,
+            risk_level: 'MEDIO' as RiskLevel,
+            current_status: 'RESUELTO' as ReportStatusEnum,
+            address_reference: 'Col. Navarro',
+            description: 'Fuga reparada',
+            upvotes_count: 3,
+            master_report_id: null,
+            is_hidden: true,
+            hidden_at: new Date('2026-11-30T12:00:00Z'),
+            created_at: new Date('2026-11-29T10:00:00Z'),
+            resolved_at: new Date('2026-11-29T15:00:00Z'),
+            lat: 25.54,
+            lng: -103.4,
+            distance_meters: null,
+            assigned_crew_id: 'crew-1',
+            assigned_crew_name: 'Cuadrilla 04',
+            work_order_id: 'wo-1',
+            work_order_folio: 'OT-SIM-001',
+            work_order_status: 'FINALIZADA',
+            work_order_notes: 'Sellado completo',
+            before_image_url: null,
+            after_image_url: null,
+          },
+        ])
+        .mockResolvedValueOnce([]);
+
+      const result = await service.toggleResolvedReportVisibility(
+        'rep-res-1',
+        { isHidden: true },
+        adminUser,
+      );
+
+      expect(result.isHidden).toBe(true);
+      expect(result.currentStatus).toBe('RESUELTO');
+      expect(
+        executedQueries.some((q) => q.sql.includes('DELETE FROM')),
+      ).toBe(false);
+      expect(
+        executedQueries.some(
+          (q) =>
+            q.sql.includes('UPDATE incident_reports') &&
+            q.sql.includes('SET is_hidden = $1'),
+        ),
+      ).toBe(true);
+    });
+
+    it('rechaza ocultar un reporte que aún no está RESUELTO', async () => {
+      const { service, reportsRepo } = buildService();
+
+      reportsRepo.findOne.mockResolvedValueOnce({
+        id: 'rep-open-1',
+        folio: 'SIM-2026-0100',
+        departmentId: 'dept-sim',
+        currentStatus: 'EN_PROCESO' as ReportStatusEnum,
+      });
+
+      await expect(
+        service.toggleResolvedReportVisibility(
+          'rep-open-1',
+          { isHidden: true },
+          adminUser,
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('impide a un supervisor ocultar reportes de otra dependencia', async () => {
+      const { service, reportsRepo } = buildService();
+
+      reportsRepo.findOne.mockResolvedValueOnce({
+        id: 'rep-obp-1',
+        folio: 'OBP-2026-0050',
+        departmentId: 'dept-obp',
+        currentStatus: 'RESUELTO' as ReportStatusEnum,
+      });
+
+      await expect(
+        service.toggleResolvedReportVisibility(
+          'rep-obp-1',
+          { isHidden: true },
+          supervisorSimas,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('excluye reportes ocultos por defecto en listReports salvo includeHidden para admin/supervisor', async () => {
+      const { service, dataSource } = buildService();
+
+      dataSource.query.mockResolvedValue([]);
+
+      await service.listReports({});
+      const defaultSql = dataSource.query.mock.calls[0][0] as string;
+      expect(defaultSql).toContain('ir.is_hidden = FALSE');
+
+      await service.listReports({ includeHidden: true }, creatorUser);
+      const citizenAttemptSql = dataSource.query.mock.calls[1][0] as string;
+      expect(citizenAttemptSql).toContain('ir.is_hidden = FALSE');
+
+      await service.listReports({ includeHidden: true }, supervisorSimas);
+      const supervisorSql = dataSource.query.mock.calls[2][0] as string;
+      expect(supervisorSql).not.toContain('ir.is_hidden = FALSE');
+    });
   });
 });

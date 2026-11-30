@@ -25,6 +25,7 @@ import { QueryReportsDto } from './dto/query-reports.dto';
 import {
   AssignReportDto,
   RejectReportDto,
+  ToggleReportVisibilityDto,
   UpdateReportStatusDto,
   UpvoteReportDto,
 } from './dto/report-actions.dto';
@@ -128,5 +129,15 @@ export class ReportsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.reportsService.updateStatus(id, dto, user);
+  }
+
+  @Roles('ROLE_ADMIN', 'ROLE_SUPERVISOR')
+  @Patch(':id/visibility')
+  toggleVisibility(
+    @Param('id') id: string,
+    @Body() dto: ToggleReportVisibilityDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.reportsService.toggleResolvedReportVisibility(id, dto, user);
   }
 }

@@ -91,6 +91,8 @@ model IncidentReport {
   description      String                                @db.Text
   upvotesCount     Int                                   @default(1) @map("upvotes_count")
   masterReportId   String?                               @map("master_report_id") @db.Uuid
+  isHidden         Boolean                               @default(false) @map("is_hidden")
+  hiddenAt         DateTime?                             @map("hidden_at") @db.Timestamptz()
   createdAt        DateTime                              @default(now()) @map("created_at") @db.Timestamptz()
   resolvedAt       DateTime?                             @map("resolved_at") @db.Timestamptz()
 

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { CheckCircle2, Inbox, UserCheck, Wrench } from 'lucide-react';
+import { CheckCircle2, EyeOff, Inbox, UserCheck, Wrench } from 'lucide-react';
 import { ApiReport } from '../lib/api';
 import { ReportCard } from './ReportCard';
 
@@ -16,6 +16,8 @@ interface KanbanBoardProps {
   onDispatch: (report: ApiReport) => void;
   onViewDetail: (report: ApiReport) => void;
   onDropTransition: (report: ApiReport, targetColumn: KanbanColumnKey) => void;
+  onToggleHideResolved?: (report: ApiReport) => void;
+  onHideAllResolved?: () => void;
 }
 
 interface ColumnConfig {
@@ -29,6 +31,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onDispatch,
   onViewDetail,
   onDropTransition,
+  onToggleHideResolved,
+  onHideAllResolved,
 }) => {
   const [mobileActiveColumn, setMobileActiveColumn] = useState<
     KanbanColumnKey | 'all'
@@ -182,8 +186,23 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     {col.title}
                   </h3>
                 </div>
-                <div className="bg-white rounded-[8px] px-2.5 py-0.5 text-[#5e7085] text-[12px] font-medium shadow-2xs">
-                  {columnReports.length}
+                <div className="flex items-center gap-1.5">
+                  {col.status === 'resueltos' &&
+                    columnReports.length > 0 &&
+                    onHideAllResolved && (
+                      <button
+                        type="button"
+                        onClick={onHideAllResolved}
+                        title="Ocultar todos los reportes resueltos visibles sin eliminarlos"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[8px] bg-white hover:bg-[#f8fafd] border border-[#dce4ed] text-[#5e7085] hover:text-[#0e315a] text-[11px] font-semibold shadow-2xs transition-colors cursor-pointer"
+                      >
+                        <EyeOff className="size-3" />
+                        <span>Ocultar todos</span>
+                      </button>
+                    )}
+                  <div className="bg-white rounded-[8px] px-2.5 py-0.5 text-[#5e7085] text-[12px] font-medium shadow-2xs">
+                    {columnReports.length}
+                  </div>
                 </div>
               </div>
 
@@ -195,6 +214,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                       report={report}
                       onDispatch={onDispatch}
                       onViewDetail={onViewDetail}
+                      onToggleHideResolved={onToggleHideResolved}
                       onDragStart={
                         report.kanbanStatus === 'nuevos'
                           ? handleDragStart

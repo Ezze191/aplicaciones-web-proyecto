@@ -23,6 +23,7 @@ import { QueryReportsDto } from './dto/query-reports.dto';
 import {
   AssignReportDto,
   RejectReportDto,
+  ToggleReportVisibilityDto,
   UpdateReportStatusDto,
   UpvoteReportDto,
 } from './dto/report-actions.dto';
@@ -74,6 +75,8 @@ interface EnrichedReportRow {
   description: string;
   upvotes_count: number;
   master_report_id: string | null;
+  is_hidden?: boolean;
+  hidden_at?: Date | null;
   created_at: Date;
   resolved_at: Date | null;
   lat: number;
@@ -123,6 +126,8 @@ export interface ReportView {
   workOrderNotes: string | null;
   beforeImageUrl: string | null;
   afterImageUrl: string | null;
+  isHidden: boolean;
+  hiddenAt: Date | null;
   createdAt: Date;
   resolvedAt: Date | null;
 }
@@ -445,6 +450,15 @@ export class ReportsService {
     const params: unknown[] = [];
     const whereClauses: string[] = ['ir.master_report_id IS NULL'];
 
+    const canIncludeHidden = Boolean(
+      query.includeHidden &&
+        (currentUser?.role === 'ROLE_ADMIN' ||
+          currentUser?.role === 'ROLE_SUPERVISOR'),
+    );
+    if (!canIncludeHidden) {
+      whereClauses.push('ir.is_hidden = FALSE');
+    }
+
     // Si es supervisor, filtrar automáticamente a su dependencia
     const effectiveDepartmentId =
       currentUser?.role === 'ROLE_SUPERVISOR' && currentUser.departmentId
@@ -569,6 +583,8 @@ export class ReportsService {
         ir.description,
         ir.upvotes_count,
         ir.master_report_id,
+        ir.is_hidden,
+        ir.hidden_at,
         ir.created_at,
         ir.resolved_at,
         ST_Y(ir.location_geom) AS lat,
@@ -640,6 +656,8 @@ export class ReportsService {
         ir.description,
         ir.upvotes_count,
         ir.master_report_id,
+        ir.is_hidden,
+        ir.hidden_at,
         ir.created_at,
         ir.resolved_at,
         ST_Y(ir.location_geom) AS lat,
@@ -709,6 +727,8 @@ export class ReportsService {
         ir.description,
         ir.upvotes_count,
         ir.master_report_id,
+        ir.is_hidden,
+        ir.hidden_at,
         ir.created_at,
         ir.resolved_at,
         ST_Y(ir.location_geom) AS lat,
@@ -1119,6 +1139,66 @@ export class ReportsService {
     return updated!;
   }
 
+  async toggleResolvedReportVisibility(
+    reportId: string,
+    dto: ToggleReportVisibilityDto,
+    user: AuthenticatedUser,
+  ): Promise<ReportView> {
+    const report = await this.reportsRepo.findOne({ where: { id: reportId } });
+    if (!report) {
+      throw new NotFoundException('Reporte no encontrado.');
+    }
+
+    if (
+      user.role === 'ROLE_SUPERVISOR' &&
+      report.departmentId !== user.departmentId
+    ) {
+      throw new ForbiddenException(
+        'No puedes ocultar o restaurar reportes de otra dependencia.',
+      );
+    }
+
+    if (dto.isHidden && report.currentStatus !== 'RESUELTO') {
+      throw new BadRequestException(
+        'Solo se pueden ocultar reportes que ya fueron resueltos.',
+      );
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        `
+        UPDATE incident_reports
+        SET is_hidden = $1,
+            hidden_at = CASE WHEN $1 = TRUE THEN NOW() ELSE NULL END
+        WHERE id = $2
+        `,
+        [dto.isHidden, report.id],
+      );
+
+      await manager.query(
+        `
+        INSERT INTO report_status_history (report_id, previous_status, new_status, changed_by_user_id, notes)
+        VALUES ($1, $2, $3, $4, $5)
+        `,
+        [
+          report.id,
+          report.currentStatus,
+          report.currentStatus,
+          user.id,
+          dto.isHidden
+            ? 'Reporte resuelto ocultado del tablero operativo sin eliminarlo.'
+            : 'Reporte resuelto restaurado al tablero operativo.',
+        ],
+      );
+    });
+
+    const updated = await this.getReportViewById(report.id, user.id);
+    if (!updated) {
+      throw new NotFoundException('No se pudo recargar el reporte.');
+    }
+    return updated;
+  }
+
   private async getUserUpvotedReportIds(
     userId?: string,
   ): Promise<Set<string>> {
@@ -1154,6 +1234,8 @@ export class ReportsService {
         ir.description,
         ir.upvotes_count,
         ir.master_report_id,
+        ir.is_hidden,
+        ir.hidden_at,
         ir.created_at,
         ir.resolved_at,
         ST_Y(ir.location_geom) AS lat,
@@ -1263,6 +1345,8 @@ export class ReportsService {
       workOrderNotes: row.work_order_notes,
       beforeImageUrl: row.before_image_url,
       afterImageUrl: row.after_image_url,
+      isHidden: Boolean(row.is_hidden),
+      hiddenAt: row.hidden_at ?? null,
       createdAt: row.created_at,
       resolvedAt: row.resolved_at,
     };
