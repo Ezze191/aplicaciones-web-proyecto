@@ -294,7 +294,10 @@ export class AnalyticsService {
           Math.min(Number(h.upvotes_count || 0), 20) * 0.25,
         riskLevel: h.risk_level,
         status: h.current_status,
+        departmentId: h.department_id,
         departmentCode: h.department_code,
+        departmentName: h.department_name,
+        departmentColor: h.department_color,
         addressReference: h.address_reference,
       })),
     };

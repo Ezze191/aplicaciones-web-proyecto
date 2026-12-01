@@ -8,15 +8,27 @@ import {
   Building2,
   CheckCircle2,
   Clock,
-  Flame,
   Layers,
   MapPin,
   ThumbsUp,
   Users,
   X,
 } from 'lucide-react';
-import { AnalyticsDashboard, DepartmentColoniasStats } from '../lib/api';
-import { DepartmentLogo } from './DepartmentLogo';
+import {
+  AnalyticsDashboard,
+  AuthUser,
+  DepartmentColoniasStats,
+} from '../lib/api';
+import {
+  DepartmentLogo,
+  inferDepartmentCodeFromEmail,
+} from './DepartmentLogo';
+
+const DEPARTMENT_ORIGINAL_COLORS: Record<string, string> = {
+  SIM: '#0284C7',
+  OLA: '#10B981',
+  OBP: '#EA580C',
+};
 
 const InteractiveMap = dynamic(
   () => import('./InteractiveMap').then((m) => m.InteractiveMap),
@@ -26,25 +38,64 @@ const InteractiveMap = dynamic(
 interface AnalyticsBiViewProps {
   analytics: AnalyticsDashboard | null;
   loading: boolean;
+  currentUser?: AuthUser | null;
 }
 
 export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
   analytics,
   loading,
+  currentUser = null,
 }) => {
   const [selectedDeptTab, setSelectedDeptTab] = useState<string>('ALL');
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
 
-  const byDepartment = analytics?.byDepartment ?? [];
+  const isSupervisor = currentUser?.role === 'ROLE_SUPERVISOR';
+  const lockedDeptId = isSupervisor ? (currentUser?.departmentId ?? null) : null;
+  const lockedDeptCode = isSupervisor
+    ? (currentUser?.departmentCode ??
+        inferDepartmentCodeFromEmail(currentUser?.email) ??
+        null)
+    : null;
+
+  const rawByDepartment = analytics?.byDepartment ?? [];
+  const byDepartment = React.useMemo(() => {
+    if (!isSupervisor) return rawByDepartment;
+    return rawByDepartment.filter(
+      (d) =>
+        (lockedDeptId && d.id === lockedDeptId) ||
+        (lockedDeptCode && d.code === lockedDeptCode),
+    );
+  }, [isSupervisor, rawByDepartment, lockedDeptId, lockedDeptCode]);
+
   const byStatus = analytics?.byStatus ?? [];
   const byRiskLevel = analytics?.byRiskLevel ?? [];
-  const heatmapPoints = analytics?.heatmapPoints ?? [];
-  const coloniasByDepartment = analytics?.coloniasByDepartment ?? [];
+
+  const rawHeatmapPoints = analytics?.heatmapPoints ?? [];
+  const heatmapPoints = React.useMemo(() => {
+    if (!isSupervisor) return rawHeatmapPoints;
+    return rawHeatmapPoints.filter(
+      (p) =>
+        (lockedDeptId && p.departmentId && p.departmentId === lockedDeptId) ||
+        (lockedDeptCode && p.departmentCode === lockedDeptCode),
+    );
+  }, [isSupervisor, rawHeatmapPoints, lockedDeptId, lockedDeptCode]);
+
+  const rawColoniasByDepartment = analytics?.coloniasByDepartment ?? [];
+  const coloniasByDepartment = React.useMemo(() => {
+    if (!isSupervisor) return rawColoniasByDepartment;
+    return rawColoniasByDepartment.filter(
+      (d) =>
+        (lockedDeptId && d.departmentId === lockedDeptId) ||
+        (lockedDeptCode && d.departmentCode === lockedDeptCode),
+    );
+  }, [isSupervisor, rawColoniasByDepartment, lockedDeptId, lockedDeptCode]);
+
   const topColonias = analytics?.topColonias ?? [];
 
   const maxDeptTotal = Math.max(1, ...byDepartment.map((d) => d.total));
   const hasMultipleDepartments =
-    byDepartment.length > 1 || coloniasByDepartment.length > 1;
+    !isSupervisor &&
+    (byDepartment.length > 1 || coloniasByDepartment.length > 1);
 
   const effectiveSelectedDeptTab = React.useMemo(() => {
     if (!hasMultipleDepartments) {
@@ -128,20 +179,28 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
     return heatmapPoints.find((p) => p.id === selectedPointId) ?? null;
   }, [heatmapPoints, selectedPointId]);
 
+  const resolvePointColor = React.useCallback(
+    (code: string, explicitColor?: string) =>
+      explicitColor ||
+      departmentColorMap.get(code) ||
+      DEPARTMENT_ORIGINAL_COLORS[code] ||
+      '#155ead',
+    [departmentColorMap],
+  );
+
   const mapMarkers = React.useMemo(() => {
     return filteredHeatmapPoints.map((p) => {
-      const colorHex = departmentColorMap.get(p.departmentCode) || '#155ead';
+      const colorHex = resolvePointColor(p.departmentCode, p.departmentColor);
       return {
         id: p.id,
         lat: p.lat,
         lng: p.lng,
-        badgeText: p.departmentCode,
         colorHex,
         title: `${p.folio} · ${p.departmentCode} · ${p.addressReference || 'Torreón'} (${p.status})`,
         selected: p.id === selectedPointId,
       };
     });
-  }, [filteredHeatmapPoints, departmentColorMap, selectedPointId]);
+  }, [filteredHeatmapPoints, resolvePointColor, selectedPointId]);
 
   const mapCenter = React.useMemo(() => {
     if (selectedPoint) {
@@ -192,7 +251,7 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
         </h2>
         <p className="text-[13px] text-[#5e7085]">
           Indicadores consolidados de cumplimiento SLA, colonias críticas por
-          dependencia y mapa de calor geoespacial.
+          dependencia y mapa de incidencias geoespacial.
         </p>
       </div>
 
@@ -669,15 +728,32 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div>
               <h3 className="font-bold text-[15px] text-[#0e315a] flex items-center gap-2">
-                <Flame className="size-4 text-[#ea580c]" />
-                <span>Mapa de Incidencias y Calor en Torreón</span>
+                <MapPin
+                  className="size-4 shrink-0"
+                  style={{
+                    color: activeDeptCode
+                      ? resolvePointColor(activeDeptCode)
+                      : '#155ead',
+                  }}
+                />
+                <span>Mapa de Incidencias en Torreón</span>
               </h3>
-              <p className="text-[11px] text-[#5e7085]">
-                {filteredHeatmapPoints.length}{' '}
-                {filteredHeatmapPoints.length === 1
-                  ? 'reporte visible'
-                  : 'reportes visibles'}{' '}
-                · {activeDeptName}
+              <p className="text-[11px] text-[#5e7085] flex items-center gap-1.5">
+                {activeDeptCode && (
+                  <span
+                    className="size-2 rounded-full inline-block shrink-0"
+                    style={{
+                      backgroundColor: resolvePointColor(activeDeptCode),
+                    }}
+                  />
+                )}
+                <span>
+                  {filteredHeatmapPoints.length}{' '}
+                  {filteredHeatmapPoints.length === 1
+                    ? 'reporte visible'
+                    : 'reportes visibles'}{' '}
+                  · {activeDeptName}
+                </span>
               </p>
             </div>
 
@@ -735,11 +811,6 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
             onMarkerClick={(id) =>
               setSelectedPointId((prev) => (prev === id ? null : id))
             }
-            heatmapPoints={filteredHeatmapPoints.map((p) => ({
-              lat: p.lat,
-              lng: p.lng,
-              weight: p.weight,
-            }))}
           />
 
           {selectedPoint && (
@@ -748,9 +819,10 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
                 <span
                   className="size-2.5 rounded-full shrink-0"
                   style={{
-                    backgroundColor:
-                      departmentColorMap.get(selectedPoint.departmentCode) ||
-                      '#155ead',
+                    backgroundColor: resolvePointColor(
+                      selectedPoint.departmentCode,
+                      selectedPoint.departmentColor,
+                    ),
                   }}
                 />
                 <div className="min-w-0">

@@ -575,13 +575,13 @@ export class CrewsService {
   private getLockedOperatorDomain(departmentCode: string): string {
     switch (departmentCode.toUpperCase()) {
       case 'SIM':
-        return 'operador.simas.com.mx';
+        return 'flotilla.simas.com.mx';
       case 'OLA':
-        return 'operador.laola.com.mx';
+        return 'flotilla.laola.com.mx';
       case 'OBP':
-        return 'operador.obraspublicas.com.mx';
+        return 'flotilla.obraspublicas.com.mx';
       default:
-        return `operador.${departmentCode.toLowerCase()}.com.mx`;
+        return `flotilla.${departmentCode.toLowerCase()}.com.mx`;
     }
   }
 

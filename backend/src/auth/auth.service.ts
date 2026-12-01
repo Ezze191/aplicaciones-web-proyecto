@@ -127,7 +127,7 @@ export class AuthService {
 
     if (isInstitutionalDomain(normalizedEmail)) {
       throw new ForbiddenException(
-        'Los correos con dominio institucional (@simas.com.mx, @operador.simas.com.mx, @laola.com.mx, @operador.laola.com.mx, @obraspublicas.com.mx, @operador.obraspublicas.com.mx) solo pueden ser dados de alta manualmente desde la base de datos.',
+        'Los correos con dominio institucional (@simas.com.mx, @flotilla.simas.com.mx, @laola.com.mx, @flotilla.laola.com.mx, @obraspublicas.com.mx, @flotilla.obraspublicas.com.mx) solo pueden ser dados de alta manualmente desde la base de datos.',
       );
     }
 

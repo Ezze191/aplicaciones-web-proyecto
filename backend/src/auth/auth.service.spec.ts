@@ -197,7 +197,7 @@ describe('AuthService', () => {
       await expect(
         service.register({
           ...registerDto,
-          email: 'roberto@operador.laola.com.mx',
+          email: 'roberto@flotilla.laola.com.mx',
         }),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
@@ -531,7 +531,7 @@ describe('AuthService', () => {
       redirectTo: '/dashboard-admins',
     });
     expect(
-      resolveInstitutionalDomain('roberto@operador.simas.com.mx'),
+      resolveInstitutionalDomain('roberto@flotilla.simas.com.mx'),
     ).toMatchObject({
       roleName: 'ROLE_CREW',
       departmentCode: 'SIM',
@@ -543,7 +543,7 @@ describe('AuthService', () => {
       redirectTo: '/dashboard-admins',
     });
     expect(
-      resolveInstitutionalDomain('operador@operador.laola.com.mx'),
+      resolveInstitutionalDomain('operador@flotilla.laola.com.mx'),
     ).toMatchObject({
       roleName: 'ROLE_CREW',
       departmentCode: 'OLA',
@@ -557,7 +557,7 @@ describe('AuthService', () => {
       redirectTo: '/dashboard-admins',
     });
     expect(
-      resolveInstitutionalDomain('operador@operador.obraspublicas.com.mx'),
+      resolveInstitutionalDomain('operador@flotilla.obraspublicas.com.mx'),
     ).toMatchObject({
       roleName: 'ROLE_CREW',
       departmentCode: 'OBP',

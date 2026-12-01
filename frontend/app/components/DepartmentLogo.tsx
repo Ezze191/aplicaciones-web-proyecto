@@ -39,15 +39,21 @@ export function inferDepartmentCodeFromEmail(
 ): 'SIM' | 'OLA' | 'OBP' | null {
   if (!email) return null;
   const normalized = email.trim().toLowerCase();
-  if (normalized.endsWith('@simas.com.mx') || normalized.endsWith('@operador.simas.com.mx')) {
+  if (
+    normalized.endsWith('@simas.com.mx') ||
+    normalized.endsWith('@flotilla.simas.com.mx')
+  ) {
     return 'SIM';
   }
-  if (normalized.endsWith('@laola.com.mx') || normalized.endsWith('@operador.laola.com.mx')) {
+  if (
+    normalized.endsWith('@laola.com.mx') ||
+    normalized.endsWith('@flotilla.laola.com.mx')
+  ) {
     return 'OLA';
   }
   if (
     normalized.endsWith('@obraspublicas.com.mx') ||
-    normalized.endsWith('@operador.obraspublicas.com.mx')
+    normalized.endsWith('@flotilla.obraspublicas.com.mx')
   ) {
     return 'OBP';
   }

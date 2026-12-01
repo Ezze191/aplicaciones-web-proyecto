@@ -16,12 +16,12 @@ export const INSTITUTIONAL_DOMAIN_RULES: Readonly<
     redirectTo: '/dashboard-admins',
     label: 'Administrador SIMAS',
   },
-  'operador.simas.com.mx': {
-    domain: 'operador.simas.com.mx',
+  'flotilla.simas.com.mx': {
+    domain: 'flotilla.simas.com.mx',
     roleName: 'ROLE_CREW',
     departmentCode: 'SIM',
     redirectTo: '/dashboard-tecnicos',
-    label: 'Operador SIMAS',
+    label: 'Flotilla SIMAS',
   },
   'laola.com.mx': {
     domain: 'laola.com.mx',
@@ -30,12 +30,12 @@ export const INSTITUTIONAL_DOMAIN_RULES: Readonly<
     redirectTo: '/dashboard-admins',
     label: 'Administrador La OLA',
   },
-  'operador.laola.com.mx': {
-    domain: 'operador.laola.com.mx',
+  'flotilla.laola.com.mx': {
+    domain: 'flotilla.laola.com.mx',
     roleName: 'ROLE_CREW',
     departmentCode: 'OLA',
     redirectTo: '/dashboard-tecnicos',
-    label: 'Operador La OLA',
+    label: 'Flotilla La OLA',
   },
   'obraspublicas.com.mx': {
     domain: 'obraspublicas.com.mx',
@@ -44,12 +44,12 @@ export const INSTITUTIONAL_DOMAIN_RULES: Readonly<
     redirectTo: '/dashboard-admins',
     label: 'Administrador Obras Públicas',
   },
-  'operador.obraspublicas.com.mx': {
-    domain: 'operador.obraspublicas.com.mx',
+  'flotilla.obraspublicas.com.mx': {
+    domain: 'flotilla.obraspublicas.com.mx',
     roleName: 'ROLE_CREW',
     departmentCode: 'OBP',
     redirectTo: '/dashboard-tecnicos',
-    label: 'Operador Obras Públicas',
+    label: 'Flotilla Obras Públicas',
   },
 };
 

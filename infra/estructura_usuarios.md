@@ -18,7 +18,7 @@ Todas las cuentas institucionales de abajo se crean manualmente en PostgreSQL
   Panel:      /dashboard-admins (filtrado solo a SIMAS)
 
 [Operador SIMAS]
-  Correo:     operador@operador.simas.com.mx
+  Correo:     operador@flotilla.simas.com.mx
   Contraseña: SimasOper2026!
   Rol:        ROLE_CREW
   Panel:      /dashboard-tecnicos (tickets asignados por SIMAS)
@@ -33,7 +33,7 @@ Todas las cuentas institucionales de abajo se crean manualmente en PostgreSQL
   Panel:      /dashboard-admins (filtrado solo a La OLA)
 
 [Operador La OLA]
-  Correo:     operador@operador.laola.com.mx
+  Correo:     operador@flotilla.laola.com.mx
   Contraseña: LaOlaOper2026!
   Rol:        ROLE_CREW
   Panel:      /dashboard-tecnicos (tickets asignados por La OLA)
@@ -48,7 +48,7 @@ Todas las cuentas institucionales de abajo se crean manualmente en PostgreSQL
   Panel:      /dashboard-admins (filtrado solo a Obras Públicas)
 
 [Operador Obras Públicas]
-  Correo:     operador@operador.obraspublicas.com.mx
+  Correo:     operador@flotilla.obraspublicas.com.mx
   Contraseña: ObrasOper2026!
   Rol:        ROLE_CREW
   Panel:      /dashboard-tecnicos (tickets asignados por Obras Públicas)
@@ -79,16 +79,16 @@ A) Validación de usuario y contraseña
      hash bcrypt (`password_hash`).
 
 B) Enrutamiento automático por dominio (sin importar el nombre antes del @)
-   - Ejemplos válidos: `jesus@simas.com.mx` o `roberto@operador.simas.com.mx`.
+   - Ejemplos válidos: `jesus@simas.com.mx` o `roberto@flotilla.simas.com.mx`.
    - El backend detecta automáticamente el rol, la dependencia y el panel según
      el dominio del correo:
 
      * @simas.com.mx                  -> Admin SIMAS            (/dashboard-admins)
-     * @operador.simas.com.mx         -> Operador SIMAS         (/dashboard-tecnicos)
+     * @flotilla.simas.com.mx         -> Operador SIMAS         (/dashboard-tecnicos)
      * @laola.com.mx                  -> Admin La OLA           (/dashboard-admins)
-     * @operador.laola.com.mx         -> Operador La OLA        (/dashboard-tecnicos)
+     * @flotilla.laola.com.mx         -> Operador La OLA        (/dashboard-tecnicos)
      * @obraspublicas.com.mx          -> Admin Obras Públicas   (/dashboard-admins)
-     * @operador.obraspublicas.com.mx -> Operador Obras Púb.    (/dashboard-tecnicos)
+     * @flotilla.obraspublicas.com.mx -> Operador Obras Púb.    (/dashboard-tecnicos)
      * Cualquier otro dominio         -> Ciudadano              (/dashboard-ciudadano)
 
 C) Registro público desde la web (`/registro`)
@@ -138,7 +138,7 @@ INSERT INTO users (
 );
 ```
 
---- Plantilla: Agregar un nuevo Operador (ej. roberto@operador.simas.com.mx) ---
+--- Plantilla: Agregar un nuevo Operador (ej. roberto@flotilla.simas.com.mx) ---
 Crea el usuario y su cuadrilla en `field_crews` en una sola consulta:
 
 ```sql
@@ -146,7 +146,7 @@ WITH nuevo_operador AS (
     INSERT INTO users (
         email, password_hash, first_name, last_name, phone, role_id, department_id, is_active
     ) VALUES (
-        'roberto@operador.simas.com.mx',
+        'roberto@flotilla.simas.com.mx',
         crypt('TuPasswordSeguro2026!', gen_salt('bf', 10)),
         'Roberto',
         'Apellido',

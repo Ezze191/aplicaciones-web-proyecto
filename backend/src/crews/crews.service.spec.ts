@@ -109,7 +109,7 @@ describe('CrewsService - CRUD de Flotillas', () => {
           id: 'leader-1',
           firstName: 'Carlos',
           lastName: 'Actualizado',
-          email: 'cuadrilla1@operador.simas.com.mx',
+          email: 'cuadrilla1@flotilla.simas.com.mx',
           phone: '8719998877',
         },
         workers: [],
