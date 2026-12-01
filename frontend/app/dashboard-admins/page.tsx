@@ -3,7 +3,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2 } from 'lucide-react';
-import { AnalyticsBiView } from '../components/AnalyticsBiView';
+import {
+  AnalyticsBiView,
+  AnalyticsDatePreset,
+} from '../components/AnalyticsBiView';
 import { AppLoader } from '../components/AppLoader';
 import { CrewsManagementView } from '../components/CrewsManagementView';
 import { DetailModal } from '../components/DetailModal';
@@ -52,6 +55,8 @@ export default function DashboardAdminsPage() {
   const [selectedSla, setSelectedSla] = useState<
     'all' | 'critico' | 'en_riesgo' | 'a_tiempo'
   >('all');
+  const [analyticsDatePreset, setAnalyticsDatePreset] =
+    useState<AnalyticsDatePreset>('all');
   const [showRejected, setShowRejected] = useState(false);
 
   const [dispatchReport, setDispatchReport] = useState<ApiReport | null>(null);
@@ -108,6 +113,22 @@ export default function DashboardAdminsPage() {
           ? `&departmentId=${encodeURIComponent(effectiveDeptId)}`
           : '';
 
+      const analyticsParams = new URLSearchParams();
+      if (effectiveDeptId !== 'ALL') {
+        analyticsParams.set('departmentId', effectiveDeptId);
+      }
+      if (analyticsDatePreset !== 'all') {
+        const days =
+          analyticsDatePreset === 'today'
+            ? 1
+            : analyticsDatePreset === 'week'
+              ? 7
+              : 30;
+        const fromIso = new Date(Date.now() - days * 86400000).toISOString();
+        analyticsParams.set('dateFrom', fromIso);
+      }
+      const analyticsQuery = analyticsParams.toString();
+
       const [reportsList, crewsList, analyticsData] = await Promise.all([
         apiFetch<ApiReport[]>(`/reports?limit=200${deptParam}`),
         apiFetch<CrewView[]>(
@@ -118,11 +139,7 @@ export default function DashboardAdminsPage() {
           }`,
         ),
         apiFetch<AnalyticsDashboard>(
-          `/analytics/dashboard${
-            effectiveDeptId !== 'ALL'
-              ? `?departmentId=${encodeURIComponent(effectiveDeptId)}`
-              : ''
-          }`,
+          `/analytics/dashboard${analyticsQuery ? `?${analyticsQuery}` : ''}`,
         ),
       ]);
 
@@ -143,7 +160,13 @@ export default function DashboardAdminsPage() {
     } finally {
       setIsRefreshing(false);
     }
-  }, [selectedDepartmentId, userId, userRole, userDepartmentId]);
+  }, [
+    selectedDepartmentId,
+    analyticsDatePreset,
+    userId,
+    userRole,
+    userDepartmentId,
+  ]);
 
   useEffect(() => {
     if (authLoading || !userId) return;
@@ -460,7 +483,16 @@ export default function DashboardAdminsPage() {
         )}
 
         {activeSection === 'analitica' && (
-          <AnalyticsBiView analytics={analytics} loading={isRefreshing} />
+          <AnalyticsBiView
+            analytics={analytics}
+            loading={isRefreshing}
+            departments={departments}
+            selectedDepartmentId={selectedDepartmentId}
+            onSelectDepartment={setSelectedDepartmentId}
+            canSelectDepartment={user.role === 'ROLE_ADMIN'}
+            datePreset={analyticsDatePreset}
+            onDatePresetChange={setAnalyticsDatePreset}
+          />
         )}
       </main>
 

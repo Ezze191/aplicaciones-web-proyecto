@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, ApiError, ApiReport } from '../lib/api';
+import { EvidenceComparison } from './EvidenceComparison';
 
 const InteractiveMap = dynamic(
   () => import('./InteractiveMap').then((m) => m.InteractiveMap),
@@ -196,36 +197,12 @@ export const DetailModal: React.FC<DetailModalProps> = ({
             ]}
           />
 
-          {(report.beforeImageUrl || report.afterImageUrl) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {report.beforeImageUrl && (
-                <div className="relative h-44 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={report.beforeImageUrl}
-                    alt="Evidencia antes"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute bottom-2 left-2 bg-black/70 text-white text-[10px] px-2 py-0.5 rounded">
-                    Evidencia inicial (Antes)
-                  </div>
-                </div>
-              )}
-              {report.afterImageUrl && (
-                <div className="relative h-44 rounded-xl overflow-hidden border border-emerald-200 bg-slate-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={report.afterImageUrl}
-                    alt="Evidencia después"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute bottom-2 left-2 bg-emerald-700/85 text-white text-[10px] px-2 py-0.5 rounded">
-                    Evidencia de cierre (Después)
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          <EvidenceComparison
+            beforeImageUrl={report.beforeImageUrl}
+            afterImageUrl={report.afterImageUrl}
+            folio={report.folio}
+            showPendingAfter={report.currentStatus !== 'RECHAZADO'}
+          />
 
           {/* Formulario de rechazo formal (RF-05) */}
           {rejectOpen && (

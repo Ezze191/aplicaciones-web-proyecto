@@ -450,14 +450,18 @@ export default function DashboardCiudadanoPage() {
                     setMapZoom(16);
                   }}
                   heatmapPoints={heatmapPoints}
-                  markers={filteredReports.map((r) => ({
-                    id: r.id,
-                    lat: r.lat,
-                    lng: r.lng,
-                    title: `${r.folio} · ${r.categoryName}`,
-                    colorHex: r.departmentColor,
-                    selected: selectedReport?.id === r.id,
-                  }))}
+                  markers={
+                    showHeatmap
+                      ? []
+                      : filteredReports.map((r) => ({
+                          id: r.id,
+                          lat: r.lat,
+                          lng: r.lng,
+                          title: `${r.folio} · ${r.categoryName}`,
+                          colorHex: r.departmentColor,
+                          selected: selectedReport?.id === r.id,
+                        }))
+                  }
                   onMarkerClick={(id) => {
                     setSelectedReportId(id);
                     setModalReportId(id);

@@ -94,6 +94,11 @@ export default function ReportarFallaPage() {
     lat: 25.5428,
     lng: -103.4068,
   });
+  const [userGpsCoords, setUserGpsCoords] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [nearbyReports, setNearbyReports] = useState<ApiReport[]>([]);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [direccion, setDireccion] = useState('');
   const [referencia, setReferencia] = useState<string>(
@@ -151,6 +156,17 @@ export default function ReportarFallaPage() {
       })
       .catch(() => undefined);
 
+    apiFetch<ApiReport[]>('/reports?limit=80', { skipAuthRedirect: true })
+      .then((rows) => {
+        setNearbyReports(
+          rows.filter(
+            (r) =>
+              r.currentStatus !== 'RESUELTO' && r.currentStatus !== 'RECHAZADO',
+          ),
+        );
+      })
+      .catch(() => undefined);
+
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
@@ -159,6 +175,7 @@ export default function ReportarFallaPage() {
             lng: pos.coords.longitude,
           };
           setCoords(next);
+          setUserGpsCoords(next);
           setGpsAccuracy(Math.round(pos.coords.accuracy));
           void resolveAddressFromCoords(next.lat, next.lng);
         },
@@ -185,6 +202,18 @@ export default function ReportarFallaPage() {
   const selectedCategoryId = selectedCategory?.id ?? '';
   const riskLevel = triage.computedRiskLevel;
   const descripcion = triage.generatedDescription;
+
+  const nearbyMarkers = useMemo(
+    () =>
+      nearbyReports.map((r) => ({
+        id: r.id,
+        lat: r.lat,
+        lng: r.lng,
+        title: `${r.folio} · ${r.categoryName} (${r.upvotesCount} votos)`,
+        colorHex: r.departmentColor,
+      })),
+    [nearbyReports],
+  );
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawFile = e.target.files?.[0];
@@ -220,10 +249,12 @@ export default function ReportarFallaPage() {
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCoords({
+        const next = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-        });
+        };
+        setCoords(next);
+        setUserGpsCoords(next);
         setGpsAccuracy(Math.round(pos.coords.accuracy));
         void resolveAddressFromCoords(
           pos.coords.latitude,
@@ -948,8 +979,39 @@ export default function ReportarFallaPage() {
                 center={coords}
                 zoom={16}
                 heightClass="h-[300px] sm:h-[360px] lg:h-[440px]"
+                userLocation={userGpsCoords}
                 selectablePin={coords}
                 pinRadiusMeters={50}
+                markers={nearbyMarkers}
+                onMarkerClick={(id) => {
+                  const found = nearbyReports.find((r) => r.id === id);
+                  if (!found) return;
+                  const toRad = (d: number) => (d * Math.PI) / 180;
+                  const dLat = toRad(found.lat - coords.lat);
+                  const dLng = toRad(found.lng - coords.lng);
+                  const a =
+                    Math.sin(dLat / 2) ** 2 +
+                    Math.cos(toRad(coords.lat)) *
+                      Math.cos(toRad(found.lat)) *
+                      Math.sin(dLng / 2) ** 2;
+                  const dist = Math.round(
+                    6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)),
+                  );
+                  setDuplicateMatch({
+                    reportId: found.id,
+                    folio: found.folio,
+                    currentStatus: found.currentStatus,
+                    upvotesCount: found.upvotesCount,
+                    addressReference: found.addressReference,
+                    description: found.description,
+                    categoryName: found.categoryName,
+                    departmentName: found.departmentName,
+                    departmentCode: found.departmentCode,
+                    beforeImageUrl: found.beforeImageUrl,
+                    distanceMeters: dist,
+                  });
+                  setShowDeduplicacion(true);
+                }}
                 showSearchBar
                 searchPlaceholder="Buscar calle o colonia donde está la falla..."
                 showLocateButton
@@ -964,13 +1026,16 @@ export default function ReportarFallaPage() {
                 }}
               />
 
-              <div className="flex items-center justify-between text-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                 <span className="flex items-center gap-1.5 text-[#18734a] font-semibold">
                   <LocateFixed className="w-4 h-4 shrink-0" />
                   <span>
                     Coordenadas: {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}
                     {gpsAccuracy ? ` (±${gpsAccuracy} m)` : ''}
                   </span>
+                </span>
+                <span className="text-[#5e7085]">
+                  {nearbyReports.length} reportes activos en el mapa (toca un punto para evitar duplicados)
                 </span>
               </div>
             </div>

@@ -865,17 +865,132 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
         });
       }
 
-      for (const h of heatmapPoints) {
-        const intensity = Math.min(1, h.weight / 6);
-        const color =
-          intensity > 0.7 ? '#be313b' : intensity > 0.4 ? '#ea580c' : '#f59e0b';
-        const circle = L.circle([h.lat, h.lng], {
-          radius: 180 + h.weight * 35,
-          color: 'transparent',
-          fillColor: color,
-          fillOpacity: 0.25 + intensity * 0.3,
-        }).addTo(map);
-        layersRef.current.push(circle);
+      if (heatmapPoints.length > 0) {
+        const HeatmapLayerClass = L.Layer.extend({
+          onAdd(
+            this: L.Layer & {
+              _canvas?: HTMLCanvasElement;
+              _heatMap?: L.Map;
+              _draw?: () => void;
+            },
+            targetMap: L.Map,
+          ) {
+            this._heatMap = targetMap;
+            const canvas = document.createElement('canvas');
+            canvas.className = 'leaflet-heatmap-layer leaflet-layer';
+            canvas.style.position = 'absolute';
+            canvas.style.top = '0';
+            canvas.style.left = '0';
+            canvas.style.pointerEvents = 'none';
+            canvas.style.zIndex = '450';
+            this._canvas = canvas;
+            targetMap.getPanes().overlayPane.appendChild(canvas);
+
+            // Build 256-color gradient LUT once
+            const paletteCanvas = document.createElement('canvas');
+            paletteCanvas.width = 256;
+            paletteCanvas.height = 1;
+            const pCtx = paletteCanvas.getContext('2d');
+            if (pCtx) {
+              const grad = pCtx.createLinearGradient(0, 0, 256, 0);
+              grad.addColorStop(0.0, 'rgba(14, 165, 233, 0)');
+              grad.addColorStop(0.25, 'rgba(14, 165, 233, 0.55)');
+              grad.addColorStop(0.45, 'rgba(16, 185, 129, 0.72)');
+              grad.addColorStop(0.65, 'rgba(250, 204, 21, 0.84)');
+              grad.addColorStop(0.82, 'rgba(249, 115, 22, 0.92)');
+              grad.addColorStop(1.0, 'rgba(220, 38, 38, 0.98)');
+              pCtx.fillStyle = grad;
+              pCtx.fillRect(0, 0, 256, 1);
+            }
+            const palette = pCtx?.getImageData(0, 0, 256, 1).data;
+
+            const draw = () => {
+              if (!this._heatMap || !this._canvas) return;
+              const size = this._heatMap.getSize();
+              if (size.x === 0 || size.y === 0) return;
+
+              const topLeft = this._heatMap.containerPointToLayerPoint([0, 0]);
+              L.DomUtil.setPosition(this._canvas, topLeft);
+              this._canvas.width = size.x;
+              this._canvas.height = size.y;
+
+              const ctx = this._canvas.getContext('2d');
+              if (!ctx) return;
+              ctx.clearRect(0, 0, size.x, size.y);
+
+              const currentZoom = this._heatMap.getZoom();
+              const radius = Math.max(22, Math.min(54, Math.round(currentZoom * 2.8)));
+              const maxWeight = Math.max(
+                4,
+                ...heatmapPoints.map((pt) => pt.weight),
+              );
+
+              for (const h of heatmapPoints) {
+                const pt = this._heatMap.latLngToContainerPoint([h.lat, h.lng]);
+                if (
+                  pt.x < -radius ||
+                  pt.y < -radius ||
+                  pt.x > size.x + radius ||
+                  pt.y > size.y + radius
+                ) {
+                  continue;
+                }
+                const intensity = Math.max(0.22, Math.min(1, h.weight / maxWeight));
+                const radial = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, radius);
+                radial.addColorStop(0, `rgba(0, 0, 0, ${intensity})`);
+                radial.addColorStop(0.45, `rgba(0, 0, 0, ${intensity * 0.52})`);
+                radial.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = radial;
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+                ctx.fill();
+              }
+
+              if (palette) {
+                const img = ctx.getImageData(0, 0, size.x, size.y);
+                const data = img.data;
+                for (let i = 0; i < data.length; i += 4) {
+                  const alpha = data[i + 3];
+                  if (alpha > 0) {
+                    const offset = alpha * 4;
+                    data[i] = palette[offset];
+                    data[i + 1] = palette[offset + 1];
+                    data[i + 2] = palette[offset + 2];
+                    data[i + 3] = Math.min(220, palette[offset + 3]);
+                  }
+                }
+                ctx.putImageData(img, 0, 0);
+              }
+            };
+
+            this._draw = draw;
+            targetMap.on('moveend zoomend resize', draw);
+            draw();
+            return this;
+          },
+          onRemove(
+            this: L.Layer & {
+              _canvas?: HTMLCanvasElement;
+              _heatMap?: L.Map;
+              _draw?: () => void;
+            },
+            targetMap: L.Map,
+          ) {
+            if (this._draw) {
+              targetMap.off('moveend zoomend resize', this._draw);
+            }
+            if (this._canvas && this._canvas.parentNode) {
+              this._canvas.parentNode.removeChild(this._canvas);
+            }
+            this._canvas = undefined;
+            this._heatMap = undefined;
+            return this;
+          },
+        });
+
+        const heatLayer = new (HeatmapLayerClass as unknown as new () => L.Layer)();
+        heatLayer.addTo(map);
+        layersRef.current.push(heatLayer);
       }
     }
 

@@ -4,27 +4,44 @@ import React from 'react';
 import dynamic from 'next/dynamic';
 import {
   Activity,
+  Building2,
+  Calendar,
   CheckCircle2,
   Clock,
   Flame,
   Layers,
   Users,
 } from 'lucide-react';
-import { AnalyticsDashboard } from '../lib/api';
+import { AnalyticsDashboard, DepartmentItem } from '../lib/api';
+import { DepartmentLogo } from './DepartmentLogo';
 
 const InteractiveMap = dynamic(
   () => import('./InteractiveMap').then((m) => m.InteractiveMap),
   { ssr: false },
 );
 
+export type AnalyticsDatePreset = 'all' | 'today' | 'week' | 'month';
+
 interface AnalyticsBiViewProps {
   analytics: AnalyticsDashboard | null;
   loading: boolean;
+  departments?: DepartmentItem[];
+  selectedDepartmentId?: string;
+  onSelectDepartment?: (departmentId: string) => void;
+  canSelectDepartment?: boolean;
+  datePreset?: AnalyticsDatePreset;
+  onDatePresetChange?: (preset: AnalyticsDatePreset) => void;
 }
 
 export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
   analytics,
   loading,
+  departments = [],
+  selectedDepartmentId = 'ALL',
+  onSelectDepartment,
+  canSelectDepartment = false,
+  datePreset = 'all',
+  onDatePresetChange,
 }) => {
   if (loading && !analytics) {
     return (
@@ -49,17 +66,61 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
 
   const { kpis, byDepartment, byStatus, byRiskLevel, heatmapPoints } = analytics;
   const maxDeptTotal = Math.max(1, ...byDepartment.map((d) => d.total));
+  const activeDept = departments.find((d) => d.id === selectedDepartmentId);
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h2 className="text-[22px] sm:text-[26px] font-bold text-[#0e315a]">
-          Dashboard de Inteligencia Urbana (BI)
-        </h2>
-        <p className="text-[13px] text-[#5e7085]">
-          Indicadores consolidados de cumplimiento SLA, desduplicación vecinal y
-          mapa de calor geoespacial.
-        </p>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+        <div>
+          <h2 className="text-[22px] sm:text-[26px] font-bold text-[#0e315a]">
+            Dashboard de Inteligencia Urbana (BI)
+          </h2>
+          <p className="text-[13px] text-[#5e7085]">
+            {activeDept
+              ? `Métricas exclusivas de ${activeDept.name}`
+              : 'Indicadores consolidados por dependencia, cumplimiento SLA y mapa de calor geoespacial.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canSelectDepartment && onSelectDepartment && departments.length > 0 && (
+            <div className="flex items-center gap-1.5 bg-white border border-[#dce4ed] rounded-xl px-2.5 py-1.5 shadow-2xs">
+              <Building2 className="size-3.5 text-[#155ead] shrink-0" />
+              <select
+                aria-label="Filtrar analítica por dependencia"
+                value={selectedDepartmentId}
+                onChange={(e) => onSelectDepartment(e.target.value)}
+                className="text-xs font-semibold text-[#0e315a] bg-transparent outline-none cursor-pointer pr-1"
+              >
+                <option value="ALL">Todas las dependencias</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} · {d.name.split('(')[0].trim()}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {onDatePresetChange && (
+            <div className="flex items-center gap-1.5 bg-white border border-[#dce4ed] rounded-xl px-2.5 py-1.5 shadow-2xs">
+              <Calendar className="size-3.5 text-[#155ead] shrink-0" />
+              <select
+                aria-label="Filtrar analítica por periodo"
+                value={datePreset}
+                onChange={(e) =>
+                  onDatePresetChange(e.target.value as AnalyticsDatePreset)
+                }
+                className="text-xs font-semibold text-[#0e315a] bg-transparent outline-none cursor-pointer pr-1"
+              >
+                <option value="all">Todo el historial</option>
+                <option value="today">Hoy</option>
+                <option value="week">Últimos 7 días</option>
+                <option value="month">Últimos 30 días</option>
+              </select>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Top 4 KPI Cards */}
@@ -116,6 +177,90 @@ export const AnalyticsBiView: React.FC<AnalyticsBiViewProps> = ({
           </p>
         </div>
       </div>
+
+      {/* Per-Department Breakdown Cards */}
+      {byDepartment.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {byDepartment.map((dept) => {
+            const slaPct = dept.slaCompliancePct ?? 100;
+            const resolutionPct =
+              dept.total > 0 ? Math.round((dept.resolved / dept.total) * 100) : 0;
+            const isSelected = selectedDepartmentId === dept.id;
+            return (
+              <div
+                key={dept.id}
+                onClick={() => {
+                  if (canSelectDepartment && onSelectDepartment) {
+                    onSelectDepartment(isSelected ? 'ALL' : dept.id);
+                  }
+                }}
+                className={`bg-white border rounded-[16px] p-4 shadow-2xs flex flex-col gap-3 transition-all ${
+                  canSelectDepartment ? 'cursor-pointer hover:border-[#155ead]' : ''
+                } ${
+                  isSelected
+                    ? 'border-[#155ead] ring-2 ring-[#155ead]/15'
+                    : 'border-[#dce4ed]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <DepartmentLogo code={dept.code} size="sm" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#0e315a] truncate">
+                        {dept.code} · {dept.name.split('(')[0].trim()}
+                      </p>
+                      <p className="text-[11px] text-[#5e7085]">
+                        {dept.activeCrewsCount ?? 0} cuadrillas activas
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[11px] font-bold text-white shrink-0"
+                    style={{ backgroundColor: dept.colorHex }}
+                  >
+                    {dept.total}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center bg-[#f8fafd] border border-[#eef2f6] rounded-xl p-2.5">
+                  <div>
+                    <p className="text-[10px] font-semibold text-[#5e7085]">
+                      Resueltos
+                    </p>
+                    <p className="text-sm font-extrabold text-[#18734a]">
+                      {dept.resolved}
+                      <span className="text-[10px] font-semibold text-[#5e7085] ml-0.5">
+                        ({resolutionPct}%)
+                      </span>
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold text-[#5e7085]">
+                      Pendientes
+                    </p>
+                    <p className="text-sm font-extrabold text-[#d97706]">
+                      {dept.pending}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold text-[#5e7085]">
+                      SLA
+                    </p>
+                    <p className="text-sm font-extrabold text-[#155ead]">
+                      {slaPct}%
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-[#5e7085]">
+                  <span>Prom. solución: {dept.avgResolutionHours ?? 0} hrs</span>
+                  <span>{dept.groupedConfirmations ?? 0} respaldos</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Heatmap + Breakdowns */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

@@ -20,6 +20,11 @@ interface DepartmentStatRow {
   total: string;
   resolved: string;
   pending: string;
+  rejected: string;
+  sla_on_time: string;
+  avg_resolution_hours: string | null;
+  grouped_confirmations: string;
+  active_crews: string;
 }
 
 interface HeatmapRow {
@@ -86,6 +91,31 @@ export class AnalyticsService {
       params,
     );
 
+    const deptJoinConditions: string[] = [
+      'ir.department_id = d.id',
+      'ir.master_report_id IS NULL',
+    ];
+    const deptParams: unknown[] = [];
+
+    if (filters?.dateFrom) {
+      deptParams.push(filters.dateFrom);
+      deptJoinConditions.push(
+        `ir.created_at >= $${deptParams.length}::timestamptz`,
+      );
+    }
+    if (filters?.dateTo) {
+      deptParams.push(filters.dateTo);
+      deptJoinConditions.push(
+        `ir.created_at <= $${deptParams.length}::timestamptz`,
+      );
+    }
+
+    let deptWhereSql = 'TRUE';
+    if (effectiveDeptId) {
+      deptParams.push(effectiveDeptId);
+      deptWhereSql = `d.id = $${deptParams.length}`;
+    }
+
     const byDepartment = await this.dataSource.query<DepartmentStatRow[]>(
       `
       SELECT
@@ -95,12 +125,26 @@ export class AnalyticsService {
         d.color_hex,
         COUNT(ir.id) AS total,
         COUNT(ir.id) FILTER (WHERE ir.current_status = 'RESUELTO') AS resolved,
-        COUNT(ir.id) FILTER (WHERE ir.current_status NOT IN ('RESUELTO', 'RECHAZADO')) AS pending
+        COUNT(ir.id) FILTER (WHERE ir.current_status NOT IN ('RESUELTO', 'RECHAZADO')) AS pending,
+        COUNT(ir.id) FILTER (WHERE ir.current_status = 'RECHAZADO') AS rejected,
+        COUNT(ir.id) FILTER (
+          WHERE ir.current_status = 'RESUELTO'
+            AND ir.resolved_at IS NOT NULL
+            AND EXTRACT(EPOCH FROM (ir.resolved_at - ir.created_at)) / 3600.0 <= d.default_sla_hours
+        ) AS sla_on_time,
+        ROUND(AVG(EXTRACT(EPOCH FROM (ir.resolved_at - ir.created_at)) / 3600.0) FILTER (WHERE ir.resolved_at IS NOT NULL)::numeric, 1) AS avg_resolution_hours,
+        COALESCE(SUM(GREATEST(ir.upvotes_count - 1, 0)), 0) AS grouped_confirmations,
+        (
+          SELECT COUNT(*) FROM field_crews fc
+          WHERE fc.department_id = d.id AND fc.is_active = TRUE
+        ) AS active_crews
       FROM departments d
-      LEFT JOIN incident_reports ir ON ir.department_id = d.id AND ir.master_report_id IS NULL
+      LEFT JOIN incident_reports ir ON ${deptJoinConditions.join(' AND ')}
+      WHERE ${deptWhereSql}
       GROUP BY d.id, d.code, d.name, d.color_hex
-      ORDER BY total DESC
+      ORDER BY total DESC, d.code ASC
       `,
+      deptParams,
     );
 
     const byStatus = await this.dataSource.query<
@@ -148,9 +192,14 @@ export class AnalyticsService {
       params,
     );
 
-    const [crewCountRow] = await this.dataSource.query<{ count: string }[]>(
-      `SELECT COUNT(*) AS count FROM field_crews WHERE is_active = TRUE`,
-    );
+    const [crewCountRow] = effectiveDeptId
+      ? await this.dataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM field_crews WHERE is_active = TRUE AND department_id = $1`,
+          [effectiveDeptId],
+        )
+      : await this.dataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM field_crews WHERE is_active = TRUE`,
+        );
 
     const total = Number(kpiRow?.total_reports || 0);
     const resolved = Number(kpiRow?.resolved_reports || 0);
@@ -170,15 +219,29 @@ export class AnalyticsService {
         groupedConfirmations: Number(kpiRow?.total_upvotes || 0),
         activeCrewsCount: Number(crewCountRow?.count || 0),
       },
-      byDepartment: byDepartment.map((d) => ({
-        id: d.id,
-        code: d.code,
-        name: d.name,
-        colorHex: d.color_hex,
-        total: Number(d.total || 0),
-        resolved: Number(d.resolved || 0),
-        pending: Number(d.pending || 0),
-      })),
+      byDepartment: byDepartment.map((d) => {
+        const deptResolved = Number(d.resolved || 0);
+        const deptSlaOnTime = Number(d.sla_on_time || 0);
+        return {
+          id: d.id,
+          code: d.code,
+          name: d.name,
+          colorHex: d.color_hex,
+          total: Number(d.total || 0),
+          resolved: deptResolved,
+          pending: Number(d.pending || 0),
+          rejected: Number(d.rejected || 0),
+          slaCompliancePct:
+            deptResolved > 0
+              ? Math.round((deptSlaOnTime / deptResolved) * 1000) / 10
+              : 100,
+          avgResolutionHours: d.avg_resolution_hours
+            ? Number(d.avg_resolution_hours)
+            : 0,
+          groupedConfirmations: Number(d.grouped_confirmations || 0),
+          activeCrewsCount: Number(d.active_crews || 0),
+        };
+      }),
       byStatus: byStatus.map((s) => ({
         status: s.status,
         count: Number(s.count || 0),

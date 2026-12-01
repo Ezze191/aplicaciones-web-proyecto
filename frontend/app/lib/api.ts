@@ -199,6 +199,11 @@ export interface AnalyticsDashboard {
     total: number;
     resolved: number;
     pending: number;
+    rejected?: number;
+    slaCompliancePct?: number;
+    avgResolutionHours?: number;
+    groupedConfirmations?: number;
+    activeCrewsCount?: number;
   }>;
   byStatus: Array<{ status: string; count: number }>;
   byRiskLevel: Array<{ riskLevel: string; count: number }>;

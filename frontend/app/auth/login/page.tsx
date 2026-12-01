@@ -80,30 +80,6 @@ function LoginPageContent() {
     setAlertState({ open: true, type, title, message });
   };
 
-  useEffect(() => {
-    if (searchParams.get('sessionExpired') === '1') {
-      openAlert(
-        'warning',
-        'Tu sesión expiró o se inició sesión con esta cuenta institucional desde otro dispositivo.',
-        'Sesión finalizada',
-      );
-    }
-
-    // Cargar reportes reales activos para el mapa ilustrativo de portada
-    apiFetch<ApiReport[]>('/reports?limit=15', { skipAuthRedirect: true })
-      .then((rows) => {
-        setPreviewReports(rows);
-        if (rows.length > 0 && !folioInput) {
-          setFolioInput(rows[0].folio);
-          void lookupFolio(rows[0].folio);
-        }
-      })
-      .catch(() => {
-        // Servidor aún sin DB conectada: no mostrar datos mockeados
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const lookupFolio = async (rawCode: string) => {
     const code = rawCode.trim().toUpperCase();
     if (!code) return;
@@ -126,6 +102,33 @@ function LoginPageContent() {
       setFolioLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (searchParams.get('sessionExpired') === '1') {
+      const timer = setTimeout(() => {
+        openAlert(
+          'warning',
+          'Tu sesión expiró o se inició sesión con esta cuenta institucional desde otro dispositivo.',
+          'Sesión finalizada',
+        );
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
+    // Cargar reportes reales activos para el mapa ilustrativo de portada
+    apiFetch<ApiReport[]>('/reports?limit=15', { skipAuthRedirect: true })
+      .then((rows) => {
+        setPreviewReports(rows);
+        if (rows.length > 0 && !folioInput) {
+          setFolioInput(rows[0].folio);
+          void lookupFolio(rows[0].folio);
+        }
+      })
+      .catch(() => {
+        // Servidor aún sin DB conectada: no mostrar datos mockeados
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

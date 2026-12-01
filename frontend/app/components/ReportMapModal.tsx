@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ApiReport } from '../lib/api';
 import { DepartmentLogo } from './DepartmentLogo';
+import { EvidenceComparison } from './EvidenceComparison';
 
 interface ReportMapModalProps {
   report: ApiReport | null;
@@ -179,39 +180,14 @@ export const ReportMapModal: React.FC<ReportMapModalProps> = ({
             </span>
           </div>
 
-          {/* Vista previa de foto (clickable para agrandar) */}
-          {isExpanded && report.afterImageUrl ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="rounded-xl overflow-hidden border border-[#dce4ed] bg-slate-100">
-                <div className="px-3 py-1.5 bg-slate-50 border-b border-[#dce4ed] text-[11px] font-bold text-[#5e7085]">
-                  Evidencia inicial (ANTES)
-                </div>
-                {report.beforeImageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={report.beforeImageUrl}
-                    alt={`Evidencia antes - ${report.folio}`}
-                    className="w-full h-56 object-cover"
-                  />
-                ) : (
-                  <div className="h-56 flex flex-col items-center justify-center text-[#5e7085] gap-1.5">
-                    <Camera className="size-6 opacity-50" />
-                    <span className="text-xs">Sin fotografía inicial</span>
-                  </div>
-                )}
-              </div>
-              <div className="rounded-xl overflow-hidden border border-emerald-200 bg-slate-100">
-                <div className="px-3 py-1.5 bg-emerald-50 border-b border-emerald-200 text-[11px] font-bold text-emerald-700">
-                  Evidencia de resolución (DESPUÉS)
-                </div>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={report.afterImageUrl}
-                  alt={`Evidencia después - ${report.folio}`}
-                  className="w-full h-56 object-cover"
-                />
-              </div>
-            </div>
+          {/* Vista previa de foto (Antes -> Después) */}
+          {report.afterImageUrl ? (
+            <EvidenceComparison
+              beforeImageUrl={report.beforeImageUrl}
+              afterImageUrl={report.afterImageUrl}
+              folio={report.folio}
+              compact={!isExpanded}
+            />
           ) : (
             <div
               onClick={() => {

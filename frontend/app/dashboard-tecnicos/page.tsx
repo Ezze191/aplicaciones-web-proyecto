@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppLoader } from '../components/AppLoader';
+import { EvidenceComparison } from '../components/EvidenceComparison';
 import {
   DepartmentLogo,
   inferDepartmentCodeFromEmail,
@@ -931,33 +932,14 @@ export default function DashboardTecnicosPage() {
 
             {cameraStep === 'closed' && (
               <>
-                {selectedOrder.beforeImageUrl && (
-                  <div className="relative h-48 w-full rounded-[12px] overflow-hidden bg-slate-100 border border-slate-200">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={selectedOrder.beforeImageUrl}
-                      alt="Evidencia ciudadana"
-                      className="w-full h-full object-cover"
-                    />
-                    <span className="absolute bottom-2 left-2 bg-black/70 text-white text-[10px] px-2 py-0.5 rounded">
-                      Foto ciudadana · Antes de la reparación
-                    </span>
-                  </div>
-                )}
-
-                {selectedOrder.afterImageUrl && (
-                  <div className="relative h-48 w-full rounded-[12px] overflow-hidden bg-slate-100 border border-emerald-200">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={selectedOrder.afterImageUrl}
-                      alt="Evidencia de cierre"
-                      className="w-full h-full object-cover"
-                    />
-                    <span className="absolute bottom-2 left-2 bg-emerald-700/85 text-white text-[10px] px-2 py-0.5 rounded">
-                      Evidencia de cierre · Después
-                    </span>
-                  </div>
-                )}
+                <EvidenceComparison
+                  beforeImageUrl={selectedOrder.beforeImageUrl}
+                  afterImageUrl={selectedOrder.afterImageUrl}
+                  folio={selectedOrder.folio}
+                  compact
+                  beforeLabel="1 · Antes (Foto ciudadana)"
+                  afterLabel="2 · Después (Cierre técnico)"
+                />
 
                 <div className="bg-[#f3f6fa] p-3.5 rounded-[12px] flex flex-col gap-1.5 text-[12px]">
                   <p className="font-semibold text-[#172b43]">

@@ -9,10 +9,10 @@ import {
   Check,
   RefreshCw,
   Share2,
-  ShieldCheck,
   AlertCircle,
 } from 'lucide-react';
 import { CiudadanoHeader } from '../../components/CiudadanoHeader';
+import { EvidenceComparison } from '../../components/EvidenceComparison';
 import { AlertType, SweetAlert } from '../../components/SweetAlert';
 import {
   apiFetch,
@@ -250,42 +250,16 @@ function TrazabilidadReporteContent() {
               {(data.report.beforeImageUrl || data.report.afterImageUrl) && (
                 <section className="bg-white border border-[#dce4ed] rounded-[18px] p-5 space-y-3">
                   <h3 className="text-[14px] font-bold text-[#0e315a]">
-                    Evidencia fotográfica auditada
+                    Evidencia fotográfica auditada (Antes → Después)
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {data.report.beforeImageUrl && (
-                      <div className="space-y-1.5">
-                        <span className="text-[11px] font-bold uppercase text-[#5e7085]">
-                          Antes (Reporte ciudadano)
-                        </span>
-                        <div className="rounded-xl overflow-hidden border border-[#dce4ed] aspect-[4/3] bg-slate-100">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={data.report.beforeImageUrl}
-                            alt="Evidencia antes"
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {data.report.afterImageUrl && (
-                      <div className="space-y-1.5">
-                        <span className="text-[11px] font-bold uppercase text-[#18734a] flex items-center gap-1">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Después (Cierre en sitio)
-                        </span>
-                        <div className="rounded-xl overflow-hidden border border-[#c1e5cf] aspect-[4/3] bg-slate-100">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={data.report.afterImageUrl}
-                            alt="Evidencia después"
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <EvidenceComparison
+                    beforeImageUrl={data.report.beforeImageUrl}
+                    afterImageUrl={data.report.afterImageUrl}
+                    folio={data.report.folio}
+                    showPendingAfter={data.report.currentStatus !== 'RECHAZADO'}
+                    beforeLabel="1 · Antes (Reporte ciudadano)"
+                    afterLabel="2 · Después (Cierre en sitio)"
+                  />
                 </section>
               )}
             </div>
