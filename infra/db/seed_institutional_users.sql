@@ -5,11 +5,11 @@
 --
 -- CREDENCIALES DE INICIO DE SESIÓN:
 --   SIMAS (Admin)          | admin@simas.com.mx                      | SimasAdmin2026!
---   SIMAS (Operador)       | operador@operador.simas.com.mx          | SimasOper2026!
+--   SIMAS (Operador)       | operador@flotilla.simas.com.mx          | SimasOper2026!
 --   La OLA (Admin)         | admin@laola.com.mx                      | LaOlaAdmin2026!
---   La OLA (Operador)      | operador@operador.laola.com.mx          | LaOlaOper2026!
+--   La OLA (Operador)      | operador@flotilla.laola.com.mx          | LaOlaOper2026!
 --   Obras Públicas (Admin) | admin@obraspublicas.com.mx              | ObrasAdmin2026!
---   Obras Públicas (Oper.) | operador@operador.obraspublicas.com.mx  | ObrasOper2026!
+--   Obras Públicas (Oper.) | operador@flotilla.obraspublicas.com.mx  | ObrasOper2026!
 -- =============================================================================
 
 BEGIN;
@@ -36,7 +36,7 @@ INSERT INTO users (
         TRUE
     ),
     (
-        'operador@operador.simas.com.mx',
+        'operador@flotilla.simas.com.mx',
         crypt('SimasOper2026!', gen_salt('bf', 10)),
         'Operador',
         'SIMAS',
@@ -57,7 +57,7 @@ INSERT INTO users (
         TRUE
     ),
     (
-        'operador@operador.laola.com.mx',
+        'operador@flotilla.laola.com.mx',
         crypt('LaOlaOper2026!', gen_salt('bf', 10)),
         'Operador',
         'La OLA',
@@ -78,7 +78,7 @@ INSERT INTO users (
         TRUE
     ),
     (
-        'operador@operador.obraspublicas.com.mx',
+        'operador@flotilla.obraspublicas.com.mx',
         crypt('ObrasOper2026!', gen_salt('bf', 10)),
         'Operador',
         'Obras Públicas',
@@ -102,10 +102,10 @@ SELECT
     'Cuadrilla Principal - Operador SIMAS',
     ST_GeomFromText('POLYGON((-103.4650 25.5250, -103.4000 25.5250, -103.4000 25.5650, -103.4650 25.5650, -103.4650 25.5250))', 4326),
     TRUE,
-    (SELECT id FROM users WHERE email = 'operador@operador.simas.com.mx')
+    (SELECT id FROM users WHERE email = 'operador@flotilla.simas.com.mx')
 WHERE NOT EXISTS (
     SELECT 1 FROM field_crews
-    WHERE leader_user_id = (SELECT id FROM users WHERE email = 'operador@operador.simas.com.mx')
+    WHERE leader_user_id = (SELECT id FROM users WHERE email = 'operador@flotilla.simas.com.mx')
 );
 
 INSERT INTO field_crews (department_id, name, coverage_polygon, is_active, leader_user_id)
@@ -114,10 +114,10 @@ SELECT
     'Cuadrilla Principal - Operador La OLA',
     ST_GeomFromText('POLYGON((-103.4700 25.5300, -103.4100 25.5300, -103.4100 25.5700, -103.4700 25.5700, -103.4700 25.5300))', 4326),
     TRUE,
-    (SELECT id FROM users WHERE email = 'operador@operador.laola.com.mx')
+    (SELECT id FROM users WHERE email = 'operador@flotilla.laola.com.mx')
 WHERE NOT EXISTS (
     SELECT 1 FROM field_crews
-    WHERE leader_user_id = (SELECT id FROM users WHERE email = 'operador@operador.laola.com.mx')
+    WHERE leader_user_id = (SELECT id FROM users WHERE email = 'operador@flotilla.laola.com.mx')
 );
 
 INSERT INTO field_crews (department_id, name, coverage_polygon, is_active, leader_user_id)
@@ -126,10 +126,10 @@ SELECT
     'Cuadrilla Principal - Operador Obras Públicas',
     ST_GeomFromText('POLYGON((-103.4000 25.5100, -103.3200 25.5100, -103.3200 25.5800, -103.4000 25.5800, -103.4000 25.5100))', 4326),
     TRUE,
-    (SELECT id FROM users WHERE email = 'operador@operador.obraspublicas.com.mx')
+    (SELECT id FROM users WHERE email = 'operador@flotilla.obraspublicas.com.mx')
 WHERE NOT EXISTS (
     SELECT 1 FROM field_crews
-    WHERE leader_user_id = (SELECT id FROM users WHERE email = 'operador@operador.obraspublicas.com.mx')
+    WHERE leader_user_id = (SELECT id FROM users WHERE email = 'operador@flotilla.obraspublicas.com.mx')
 );
 
 COMMIT;

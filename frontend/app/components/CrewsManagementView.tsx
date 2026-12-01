@@ -51,13 +51,13 @@ interface CrewsManagementViewProps {
 function getLockedOperatorDomain(deptCode?: string | null): string {
   switch ((deptCode || '').toUpperCase()) {
     case 'SIM':
-      return '@operador.simas.com.mx';
+      return '@flotilla.simas.com.mx';
     case 'OLA':
-      return '@operador.laola.com.mx';
+      return '@flotilla.laola.com.mx';
     case 'OBP':
-      return '@operador.obraspublicas.com.mx';
+      return '@flotilla.obraspublicas.com.mx';
     default:
-      return '@operador.torreon.gob.mx';
+      return '@flotilla.torreon.gob.mx';
   }
 }
 
