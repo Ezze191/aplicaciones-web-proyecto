@@ -261,7 +261,10 @@ export interface AnalyticsDashboard {
     weight: number;
     riskLevel: string;
     status: string;
+    departmentId?: string;
     departmentCode: string;
+    departmentName?: string;
+    departmentColor?: string;
     addressReference: string;
   }>;
 }

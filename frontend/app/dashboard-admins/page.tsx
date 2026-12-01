@@ -614,7 +614,11 @@ export default function DashboardAdminsPage() {
         )}
 
         {activeSection === 'analitica' && (
-          <AnalyticsBiView analytics={analytics} loading={isRefreshing} />
+          <AnalyticsBiView
+            analytics={analytics}
+            loading={isRefreshing}
+            currentUser={user}
+          />
         )}
       </main>
 
