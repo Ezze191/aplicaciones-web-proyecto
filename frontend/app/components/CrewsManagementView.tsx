@@ -33,6 +33,7 @@ import {
   CrewWorkerItem,
   DepartmentItem,
 } from '../lib/api';
+import { getCrewRangeColor } from '../lib/crewColors';
 import { DepartmentLogo } from './DepartmentLogo';
 
 const InteractiveMap = dynamic(
@@ -157,6 +158,44 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
   const [crewStatusFilter, setCrewStatusFilter] = useState<
     'ALL' | 'ACTIVE' | 'INACTIVE'
   >('ALL');
+  const [selectedZoneCrewId, setSelectedZoneCrewId] = useState<string | null>(
+    null,
+  );
+
+  const crewColorMap = useMemo(() => {
+    const map = new Map<string, string>();
+    let activeIdx = 0;
+    crews.forEach((c) => {
+      if (c.isActive) {
+        map.set(c.id, getCrewRangeColor(c.id, activeIdx, true));
+        activeIdx += 1;
+      } else {
+        map.set(c.id, getCrewRangeColor(c.id, undefined, false));
+      }
+    });
+    return map;
+  }, [crews]);
+
+  const selectedZoneCrew = useMemo(
+    () => crews.find((c) => c.id === selectedZoneCrewId) ?? null,
+    [crews, selectedZoneCrewId],
+  );
+
+  const overviewMapCenter = useMemo(() => {
+    if (selectedZoneCrew) {
+      if (selectedZoneCrew.center) return selectedZoneCrew.center;
+      if (selectedZoneCrew.coverageCoordinates.length > 0) {
+        const coords = selectedZoneCrew.coverageCoordinates;
+        return {
+          lat: coords.reduce((sum, pt) => sum + pt.lat, 0) / coords.length,
+          lng: coords.reduce((sum, pt) => sum + pt.lng, 0) / coords.length,
+        };
+      }
+    }
+    return { lat: 25.5428, lng: -103.4068 };
+  }, [selectedZoneCrew]);
+
+  const overviewMapZoom = selectedZoneCrew ? 13 : 12;
 
   // Modal de Editar Flotilla (Update)
   const [editingCrew, setEditingCrew] = useState<CrewView | null>(null);
@@ -654,29 +693,100 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
       )}
 
       {/* Mapa general de polígonos de cobertura */}
-      <div className="bg-white border border-[#dce4ed] rounded-[18px] p-4 shadow-2xs">
-        <div className="flex items-center justify-between mb-3">
+      <div className="bg-white border border-[#dce4ed] rounded-[18px] p-4 shadow-2xs flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-bold text-[#0e315a] flex items-center gap-2">
             <MapPin className="size-4 text-[#155ead]" />
-            Zonas de Cobertura Activas ({crews.length})
+            Zonas de Cobertura por Cuadrilla ({crews.length})
           </p>
-          <span className="text-xs text-[#5e7085]">
-            {workersCatalog.length} trabajadores en padrón ·{' '}
-            {workersCatalog.filter((w) => !w.crewId).length} disponibles
-          </span>
+          <div className="flex items-center gap-3 text-xs text-[#5e7085]">
+            <span>
+              {workersCatalog.length} trabajadores en padrón ·{' '}
+              {workersCatalog.filter((w) => !w.crewId).length} disponibles
+            </span>
+            {selectedZoneCrewId && (
+              <button
+                type="button"
+                onClick={() => setSelectedZoneCrewId(null)}
+                className="px-2.5 py-1 rounded-lg bg-[#f3f6fa] hover:bg-[#e5edf7] text-[#0e315a] font-semibold text-[11px] cursor-pointer"
+              >
+                Ver todas las zonas
+              </button>
+            )}
+          </div>
         </div>
         <InteractiveMap
-          heightClass="h-[260px] sm:h-[310px]"
-          zoom={12}
+          center={overviewMapCenter}
+          zoom={overviewMapZoom}
+          heightClass="h-[260px] sm:h-[320px]"
+          onPolygonClick={(id) =>
+            setSelectedZoneCrewId((prev) => (prev === id ? null : id))
+          }
           polygons={crews
             .filter((c) => c.coverageCoordinates.length >= 3)
-            .map((c) => ({
-              id: c.id,
-              name: `${c.name} (${c.activeServices} activas)`,
-              colorHex: c.isActive ? '#155ead' : '#94a3b8',
-              coordinates: c.coverageCoordinates,
-            }))}
+            .map((c) => {
+              const colorHex =
+                crewColorMap.get(c.id) ??
+                getCrewRangeColor(c.id, undefined, c.isActive);
+              const isSelected = selectedZoneCrewId === c.id;
+              const isDimmed =
+                Boolean(selectedZoneCrewId) && selectedZoneCrewId !== c.id;
+              return {
+                id: c.id,
+                name: `${c.name} (${c.activeServices} activas)`,
+                label: c.name,
+                colorHex,
+                selected: isSelected,
+                fillOpacity: isSelected ? 0.32 : isDimmed ? 0.05 : 0.18,
+                strokeWeight: isSelected ? 3.5 : isDimmed ? 1.5 : 2.2,
+                coordinates: c.coverageCoordinates,
+              };
+            })}
         />
+
+        {/* Leyenda interactiva por cuadrilla */}
+        {crews.some((c) => c.coverageCoordinates.length >= 3) && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {crews
+              .filter((c) => c.coverageCoordinates.length >= 3)
+              .map((c) => {
+                const colorHex =
+                  crewColorMap.get(c.id) ??
+                  getCrewRangeColor(c.id, undefined, c.isActive);
+                const isSelected = selectedZoneCrewId === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedZoneCrewId((prev) =>
+                        prev === c.id ? null : c.id,
+                      )
+                    }
+                    className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0e315a] text-white border-[#0e315a] shadow-2xs'
+                        : 'bg-[#f8fafd] text-[#172b43] border-[#dce4ed] hover:bg-white'
+                    }`}
+                    title={`Enfocar zona de ${c.name}`}
+                  >
+                    <span
+                      className="size-2.5 rounded-full shrink-0 ring-2 ring-white"
+                      style={{ backgroundColor: colorHex }}
+                    />
+                    <span className="truncate max-w-[180px]">{c.name}</span>
+                    <span
+                      className={`text-[10px] ${
+                        isSelected ? 'text-white/80' : 'text-[#5e7085]'
+                      }`}
+                    >
+                      ({c.activeServices})
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        )}
       </div>
 
       {/* Barra de búsqueda y filtro de flotillas (Read) */}
@@ -735,19 +845,33 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {filteredCrews.map((crew) => {
           const crewWorkers = crew.workers ?? [];
+          const crewColor =
+            crewColorMap.get(crew.id) ??
+            getCrewRangeColor(crew.id, undefined, crew.isActive);
+          const isZoneSelected = selectedZoneCrewId === crew.id;
           return (
             <div
               key={crew.id}
-              className={`bg-white border rounded-[16px] p-4 shadow-2xs flex flex-col gap-3 ${
-                crew.isActive ? 'border-[#dce4ed]' : 'border-slate-200 opacity-75'
+              className={`bg-white border rounded-[16px] p-4 shadow-2xs flex flex-col gap-3 transition-all ${
+                isZoneSelected
+                  ? 'border-[#0e315a] ring-1 ring-[#0e315a]'
+                  : crew.isActive
+                    ? 'border-[#dce4ed]'
+                    : 'border-slate-200 opacity-75'
               }`}
+              style={{ borderTopWidth: '4px', borderTopColor: crewColor }}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <DepartmentLogo code={crew.departmentCode} size="sm" />
                   <div className="min-w-0">
-                    <h3 className="font-bold text-[15px] text-[#0e315a] truncate">
-                      {crew.name}
+                    <h3 className="font-bold text-[15px] text-[#0e315a] truncate flex items-center gap-1.5">
+                      <span
+                        className="size-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: crewColor }}
+                        title="Color de rango en el mapa"
+                      />
+                      <span className="truncate">{crew.name}</span>
                     </h3>
                     <p className="text-[11px] text-[#5e7085] truncate">
                       {crew.departmentCode} · {crew.departmentName}
@@ -1275,6 +1399,19 @@ export const CrewsManagementView: React.FC<CrewsManagementViewProps> = ({
                   heightClass="h-[320px] lg:h-[360px]"
                   showSearchBar
                   searchPlaceholder="Buscar colonia o calle en Torreón..."
+                  polygons={crews
+                    .filter((c) => c.coverageCoordinates.length >= 3)
+                    .map((c) => ({
+                      id: c.id,
+                      name: `${c.name} (${c.activeServices} activas)`,
+                      label: c.name,
+                      colorHex:
+                        crewColorMap.get(c.id) ??
+                        getCrewRangeColor(c.id, undefined, c.isActive),
+                      fillOpacity: 0.1,
+                      strokeWeight: 1.5,
+                      coordinates: c.coverageCoordinates,
+                    }))}
                   onSearchSelect={(lat, lng) => {
                     setCrewMapCenter({ lat, lng });
                     setCrewMapZoom(14);

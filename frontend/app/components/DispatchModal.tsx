@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, ApiError, ApiReport, CrewView } from '../lib/api';
+import { getCrewRangeColor } from '../lib/crewColors';
 
 const InteractiveMap = dynamic(
   () => import('./InteractiveMap').then((m) => m.InteractiveMap),
@@ -151,8 +152,14 @@ export const DispatchModal: React.FC<DispatchModalProps> = ({
                       {
                         id: selectedCrew.id,
                         name: selectedCrew.name,
+                        label: selectedCrew.name,
                         coordinates: selectedCrew.coverageCoordinates,
-                        colorHex: '#155ead',
+                        colorHex: getCrewRangeColor(
+                          selectedCrew.id,
+                          crews.findIndex((c) => c.id === selectedCrew.id),
+                          selectedCrew.isActive,
+                        ),
+                        selected: true,
                       },
                     ]
                   : []

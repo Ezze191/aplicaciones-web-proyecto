@@ -17,7 +17,11 @@ export interface MapMarkerItem {
 export interface MapPolygonItem {
   id: string;
   name: string;
+  label?: string;
   colorHex?: string;
+  selected?: boolean;
+  fillOpacity?: number;
+  strokeWeight?: number;
   coordinates: Array<{ lat: number; lng: number }>;
 }
 
@@ -38,6 +42,7 @@ export interface InteractiveMapProps {
   pinRadiusMeters?: number;
   onPinChange?: (lat: number, lng: number, resolvedAddress?: string) => void;
   polygons?: MapPolygonItem[];
+  onPolygonClick?: (id: string) => void;
   editablePolygon?: Array<{ lat: number; lng: number }>;
   onEditablePolygonChange?: (coords: Array<{ lat: number; lng: number }>) => void;
   editableCircle?: {
@@ -268,6 +273,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   pinRadiusMeters = 50,
   onPinChange,
   polygons = [],
+  onPolygonClick,
   editablePolygon,
   onEditablePolygonChange,
   editableCircle = null,
@@ -303,6 +309,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
   const onMarkerClickRef = useRef(onMarkerClick);
   onMarkerClickRef.current = onMarkerClick;
+  const onPolygonClickRef = useRef(onPolygonClick);
+  onPolygonClickRef.current = onPolygonClick;
   const onPinChangeRef = useRef(onPinChange);
   onPinChangeRef.current = onPinChange;
   const onEditablePolygonChangeRef = useRef(onEditablePolygonChange);
@@ -592,16 +600,62 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
         for (const poly of polygons) {
           if (poly.coordinates.length < 3) continue;
+          const color = poly.colorHex || '#155ead';
+          const fillOpacity =
+            poly.fillOpacity ?? (poly.selected ? 0.3 : 0.16);
+          const strokeWeight = poly.strokeWeight ?? (poly.selected ? 3.5 : 2.2);
           const polygon = new g.Polygon({
             paths: poly.coordinates,
-            strokeColor: poly.colorHex || '#155ead',
-            strokeOpacity: 0.85,
-            strokeWeight: 2,
-            fillColor: poly.colorHex || '#155ead',
-            fillOpacity: 0.16,
+            strokeColor: color,
+            strokeOpacity: poly.selected ? 1 : 0.85,
+            strokeWeight,
+            fillColor: color,
+            fillOpacity,
+            zIndex: poly.selected ? 20 : 10,
             map,
           });
+          if (onPolygonClickRef.current) {
+            polygon.addListener('click', () => {
+              onPolygonClickRef.current?.(poly.id);
+            });
+          }
           layersRef.current.push(polygon);
+
+          if (poly.label) {
+            const avgLat =
+              poly.coordinates.reduce((sum, pt) => sum + pt.lat, 0) /
+              poly.coordinates.length;
+            const avgLng =
+              poly.coordinates.reduce((sum, pt) => sum + pt.lng, 0) /
+              poly.coordinates.length;
+            const shortLabel =
+              poly.label.length > 26
+                ? `${poly.label.slice(0, 25)}…`
+                : poly.label;
+            const pillWidth = Math.max(76, Math.min(200, shortLabel.length * 6.8 + 20));
+            const escapedLabel = shortLabel
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;');
+            const labelSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pillWidth}" height="24" viewBox="0 0 ${pillWidth} 24"><rect x="1" y="1" width="${pillWidth - 2}" height="22" rx="11" fill="${color}" stroke="#ffffff" stroke-width="2"/><text x="${pillWidth / 2}" y="15.5" text-anchor="middle" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="10.5" font-weight="700">${escapedLabel}</text></svg>`;
+            const labelMarker = new g.Marker({
+              position: { lat: avgLat, lng: avgLng },
+              map,
+              title: poly.name,
+              zIndex: poly.selected ? 40 : 25,
+              icon: {
+                url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(labelSvg)}`,
+                scaledSize: new g.Size(pillWidth, 24),
+                anchor: new g.Point(pillWidth / 2, 12),
+              },
+            });
+            if (onPolygonClickRef.current) {
+              labelMarker.addListener('click', () => {
+                onPolygonClickRef.current?.(poly.id);
+              });
+            }
+            layersRef.current.push(labelMarker);
+          }
         }
 
         if (editableCircle) {
@@ -825,18 +879,61 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
       for (const poly of polygons) {
         if (poly.coordinates.length < 3) continue;
+        const color = poly.colorHex || '#155ead';
+        const fillOpacity = poly.fillOpacity ?? (poly.selected ? 0.3 : 0.16);
+        const weight = poly.strokeWeight ?? (poly.selected ? 3.5 : 2.2);
         const polygon = L.polygon(
           poly.coordinates.map((c) => [c.lat, c.lng]),
           {
-            color: poly.colorHex || '#155ead',
-            fillColor: poly.colorHex || '#155ead',
-            fillOpacity: 0.16,
-            weight: 2,
+            color,
+            fillColor: color,
+            fillOpacity,
+            weight,
           },
         )
           .bindTooltip(poly.name)
           .addTo(map);
+        if (onPolygonClickRef.current) {
+          polygon.on('click', () => {
+            onPolygonClickRef.current?.(poly.id);
+          });
+        }
         layersRef.current.push(polygon);
+
+        if (poly.label) {
+          const avgLat =
+            poly.coordinates.reduce((sum, pt) => sum + pt.lat, 0) /
+            poly.coordinates.length;
+          const avgLng =
+            poly.coordinates.reduce((sum, pt) => sum + pt.lng, 0) /
+            poly.coordinates.length;
+          const shortLabel =
+            poly.label.length > 26
+              ? `${poly.label.slice(0, 25)}…`
+              : poly.label;
+          const escapedLabel = shortLabel
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          const labelIcon = L.divIcon({
+            className: 'siu-crew-zone-label',
+            html: `<div style="display:inline-flex;align-items:center;justify-content:center;padding:3px 9px;border-radius:9999px;background:${color};color:#ffffff;border:2px solid #ffffff;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(14,49,90,0.28);transform:translate(-50%,-50%);">${escapedLabel}</div>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+          });
+          const labelMarker = L.marker([avgLat, avgLng], {
+            icon: labelIcon,
+            zIndexOffset: poly.selected ? 400 : 200,
+          })
+            .bindTooltip(poly.name, { direction: 'top' })
+            .addTo(map);
+          if (onPolygonClickRef.current) {
+            labelMarker.on('click', () => {
+              onPolygonClickRef.current?.(poly.id);
+            });
+          }
+          layersRef.current.push(labelMarker);
+        }
       }
 
       if (editableCircle) {
