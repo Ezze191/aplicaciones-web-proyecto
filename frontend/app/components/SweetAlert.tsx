@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Swal, { SweetAlertIcon, SweetAlertResult } from 'sweetalert2';
 
 export type AlertType = 'success' | 'error' | 'warning' | 'info' | 'question';
@@ -34,6 +34,7 @@ const ICON_COLORS: Record<AlertType, string> = {
 const baseSwal = Swal.mixin({
   buttonsStyling: false,
   customClass: {
+    container: 'z-[90]',
     popup:
       'rounded-[20px] border border-[#dce4ed] bg-white p-6 shadow-[0px_16px_36px_rgba(14,49,90,0.16)] font-sans',
     title: 'text-[20px] font-bold text-[#0e315a]',
@@ -115,6 +116,9 @@ export const SweetAlert: React.FC<SweetAlertProps> = ({
   confirmText = 'Entendido',
   onClose,
 }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open || !message) return;
 
@@ -124,9 +128,9 @@ export const SweetAlert: React.FC<SweetAlertProps> = ({
       message,
       confirmText,
     }).then(() => {
-      onClose?.();
+      onCloseRef.current?.();
     });
-  }, [open, type, title, message, confirmText, onClose]);
+  }, [open, type, title, message, confirmText]);
 
   return null;
 };

@@ -170,6 +170,7 @@ export interface WorkOrderView {
   folio: string;
   departmentCode: string;
   departmentName: string;
+  departmentColor?: string;
   categoryName: string;
   riskLevel: 'BAJO' | 'MEDIO' | 'ALTO' | 'CRITICO';
   reportStatus: string;

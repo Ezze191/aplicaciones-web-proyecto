@@ -43,6 +43,7 @@ interface CrewOrderRow {
   department_id: string;
   department_code: string;
   department_name: string;
+  department_color: string;
   department_sla_hours: number;
   category_name: string;
   category_weight: number;
@@ -105,6 +106,7 @@ export class WorkOrdersService {
         ir.department_id,
         d.code AS department_code,
         d.name AS department_name,
+        d.color_hex AS department_color,
         d.default_sla_hours AS department_sla_hours,
         rc.name AS category_name,
         rc.priority_weight AS category_weight,
@@ -184,6 +186,7 @@ export class WorkOrdersService {
         folio: row.folio,
         departmentCode: row.department_code,
         departmentName: row.department_name,
+        departmentColor: row.department_color,
         categoryName: row.category_name,
         riskLevel: row.risk_level,
         reportStatus: row.report_status,

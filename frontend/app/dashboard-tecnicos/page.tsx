@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppLoader } from '../components/AppLoader';
+import { CameraCaptureModal } from '../components/CameraCaptureModal';
 import {
   DepartmentLogo,
   inferDepartmentCodeFromEmail,
@@ -39,6 +40,7 @@ import {
 import { logoutSession, useRequireAuth } from '../lib/auth';
 import {
   compressImageToWebP,
+  detectMobileOS,
   validateMobileCameraMetadata,
 } from '../lib/imageUtils';
 
@@ -66,6 +68,12 @@ function haversineMeters(
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
+
+const DEPARTMENT_COLOR_MAP: Record<string, string> = {
+  SIM: '#0284C7',
+  OLA: '#10B981',
+  OBP: '#EA580C',
+};
 
 function formatElapsedDuration(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -115,6 +123,9 @@ export default function DashboardTecnicosPage() {
   const beforeCameraInputRef = useRef<HTMLInputElement | null>(null);
   const afterInputRef = useRef<HTMLInputElement | null>(null);
   const afterCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const [cameraModalStage, setCameraModalStage] = useState<
+    'before' | 'after' | null
+  >(null);
   const [startedAtMap, setStartedAtMap] = useState<Record<string, number>>(() => {
     if (typeof window === 'undefined') return {};
     try {
@@ -465,6 +476,31 @@ export default function DashboardTecnicosPage() {
         onClose={() => setAlertState((prev) => ({ ...prev, open: false }))}
       />
 
+      <CameraCaptureModal
+        open={cameraModalStage !== null}
+        title={
+          cameraModalStage === 'before'
+            ? 'Tomar foto del Antes'
+            : 'Tomar foto del Después'
+        }
+        onClose={() => setCameraModalStage(null)}
+        onCapture={async ({ file, previewUrl, sizeLabel }) => {
+          const stage = cameraModalStage;
+          setCameraModalStage(null);
+          const label = `${file.name} · ${sizeLabel}`;
+          if (stage === 'before') {
+            setBeforeFile(file);
+            setBeforePreview(previewUrl);
+            setBeforeName(label);
+            await startAttentionWithBeforeFile(file);
+          } else if (stage === 'after') {
+            setAfterFile(file);
+            setAfterPreview(previewUrl);
+            setAfterName(label);
+          }
+        }}
+      />
+
       {/* Header Flotilla */}
       <header className="bg-[#0e315a] text-white w-full shrink-0 shadow-md sticky top-0 z-30">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 h-16 sm:h-[76px] flex items-center justify-between">
@@ -680,7 +716,9 @@ export default function DashboardTecnicosPage() {
                       badgeText: o.folio.split('-').pop(),
                       title: `${o.folio} · ${o.categoryName}`,
                       colorHex:
-                        o.slaStatus === 'critico' ? '#be313b' : '#966409',
+                        o.departmentColor ||
+                        DEPARTMENT_COLOR_MAP[o.departmentCode] ||
+                        '#0284C7',
                       selected: selectedOrder?.id === o.id,
                     }))}
                     onMarkerClick={(id) => {
@@ -1192,7 +1230,13 @@ export default function DashboardTecnicosPage() {
                   <button
                     type="button"
                     disabled={actionLoading}
-                    onClick={() => beforeCameraInputRef.current?.click()}
+                    onClick={() => {
+                      if (detectMobileOS()) {
+                        beforeCameraInputRef.current?.click();
+                      } else {
+                        setCameraModalStage('before');
+                      }
+                    }}
                     className="w-full py-3.5 px-4 rounded-xl bg-[#155ead] hover:bg-[#0f4a8a] text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                   >
                     <Camera className="size-4" />
@@ -1314,7 +1358,13 @@ export default function DashboardTecnicosPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
                       type="button"
-                      onClick={() => afterCameraInputRef.current?.click()}
+                      onClick={() => {
+                        if (detectMobileOS()) {
+                          afterCameraInputRef.current?.click();
+                        } else {
+                          setCameraModalStage('after');
+                        }
+                      }}
                       className="w-full bg-[#18734a] hover:bg-[#135c3b] text-white rounded-xl px-4 py-3.5 flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Camera className="w-4 h-4 shrink-0" />

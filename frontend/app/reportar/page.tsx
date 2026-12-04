@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { AppLoader } from '../components/AppLoader';
 import { CiudadanoHeader } from '../components/CiudadanoHeader';
+import { CameraCaptureModal } from '../components/CameraCaptureModal';
 import { DepartmentLogo } from '../components/DepartmentLogo';
 import { AlertType, SweetAlert } from '../components/SweetAlert';
 import {
@@ -34,6 +35,7 @@ import {
 import { useRequireAuth } from '../lib/auth';
 import {
   compressImageToWebP,
+  detectMobileOS,
   validateMobileCameraMetadata,
 } from '../lib/imageUtils';
 import {
@@ -99,6 +101,7 @@ export default function ReportarFallaPage() {
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
   const [fotoNombre, setFotoNombre] = useState<string | null>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
 
   const [coords, setCoords] = useState<{ lat: number; lng: number }>({
     lat: 25.5428,
@@ -435,6 +438,18 @@ export default function ReportarFallaPage() {
         onClose={() => setAlertState((prev) => ({ ...prev, open: false }))}
       />
 
+      <CameraCaptureModal
+        open={cameraModalOpen}
+        title="Tomar fotografía del problema"
+        onClose={() => setCameraModalOpen(false)}
+        onCapture={({ file, previewUrl, sizeLabel }) => {
+          setFotoFile(file);
+          setFotoPreview(previewUrl);
+          setFotoNombre(`${file.name} · ${sizeLabel}`);
+          setCameraModalOpen(false);
+        }}
+      />
+
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6">
         {/* Barra de progreso */}
         <div className="flex flex-col gap-3">
@@ -552,7 +567,13 @@ export default function ReportarFallaPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => cameraInputRef.current?.click()}
+                    onClick={() => {
+                      if (detectMobileOS()) {
+                        cameraInputRef.current?.click();
+                      } else {
+                        setCameraModalOpen(true);
+                      }
+                    }}
                     className="w-full bg-[#155ead] hover:bg-[#0f4a8a] text-white rounded-[14px] px-4 py-3.5 flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Camera className="w-4 h-4 shrink-0" />

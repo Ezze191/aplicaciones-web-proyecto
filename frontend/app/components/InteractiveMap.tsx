@@ -586,10 +586,10 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                 : m.selected
                   ? 14
                   : 11,
-              fillColor: m.colorHex || '#155ead',
+              fillColor: m.colorHex || '#0284C7',
               fillOpacity: 1,
-              strokeColor: m.selected ? '#0e315a' : '#ffffff',
-              strokeWeight: m.selected ? 3 : 2,
+              strokeColor: '#ffffff',
+              strokeWeight: m.selected ? 3.5 : 2,
             },
           });
           marker.addListener('click', () => {
@@ -854,11 +854,11 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       }
 
       for (const m of markers) {
-        const bg = m.colorHex || '#155ead';
+        const bg = m.colorHex || '#0284C7';
         const size = m.selected ? 36 : 30;
         const badgeHtml = m.badgeText
           ? `<div style="background:${bg};color:#fff;padding:4px 8px;border-radius:8px;border:2px solid #fff;font-weight:700;font-size:11px;box-shadow:0 3px 8px rgba(0,0,0,0.25);white-space:nowrap;">${m.badgeText}</div>`
-          : `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:${m.selected ? '3px solid #0e315a' : '2.5px solid #ffffff'};box-shadow:0 3px 10px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;">●</div>`;
+          : `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:${m.selected ? '3.5px solid #ffffff' : '2.5px solid #ffffff'};box-shadow:0 3px 10px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;">●</div>`;
 
         const icon = L.divIcon({
           className: 'siu-incident-marker',
