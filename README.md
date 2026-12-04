@@ -40,6 +40,8 @@
 - [Portada e Información Institucional](#universidad-tecnológica-de-torreón)
 - [Unidad 1: Entregable de Avances del Proyecto (Análisis, Requerimientos y Arquitectura)](#unidad-1-entregable-de-avances-del-proyecto)
 - [Unidad 2: Control de Versiones, Diagramas y Diccionario de Datos](#unidad-2-control-de-versiones-diagramas-y-diccionario-de-datos)
+- [Manual de Usuario, Credenciales de Prueba y Flujos Principales](#-manual-de-usuario-credenciales-de-prueba-y-flujos-principales)
+- [Puesta en Marcha Local y Pruebas](#-estructura-del-monorepo-y-puesta-en-marcha-local)
 
 ---
 
@@ -1134,9 +1136,12 @@ El presente archivo **README.md** consolida de forma exhaustiva, estructurada y 
 
 ```text
 aplicaciones-web-proyecto/
-├── backend/                  # Servidor API REST en NestJS (TypeScript, TypeORM, PostGIS)
-├── frontend/                 # Cliente Web Progresivo (PWA) en Next.js 19 con Tailwind CSS
-├── docs/                     # Diagramas PNG, manuales de usuario y especificaciones Swagger
+├── backend/                  # Servidor API REST en NestJS 11 (TypeScript, TypeORM, Prisma, PostGIS)
+├── frontend/                 # Cliente Web Progresivo (PWA) en Next.js 16.4.6 / React 19 con Tailwind CSS
+│   └── proxy.ts              # Protección de rutas y control de acceso por rol (RBAC) en servidor
+├── infra/                    # Scripts SQL iniciales (init.sql, seeds) y guía de usuarios
+├── docs/                     # Diagramas PNG, Manual de Usuario y rúbrica
+│   ├── MANUAL_DE_USUARIO.md  # Manual completo de usuario, credenciales y flujos principales
 │   ├── arquitectura_base_de_datos.png
 │   ├── diagrama de arquitectura.png
 │   ├── diagrama_casos_de_uso.png
@@ -1152,15 +1157,17 @@ cd aplicaciones-web-proyecto
 ```
 
 #### 2. Base de Datos (PostgreSQL 16 + PostGIS 3.4)
-Iniciar el contenedor de base de datos espacial mediante Docker:
+Iniciar el contenedor de base de datos espacial mediante Docker y cargar esquema/datos iniciales:
 ```bash
 docker run --name siu-postgis -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=siu_db -p 5432:5432 -d postgis/postgis:16-3.4
 ```
+*(Los scripts de inicialización y usuarios institucionales están en `infra/db/init.sql`, `infra/db/seed_institutional_users.sql` e `infra/db/seed_workers.sql`.)*
 
 #### 3. Backend (NestJS API)
 ```bash
 cd backend
 npm install
+npx prisma migrate deploy
 npm run start:dev
 ```
 *El servidor de API estará disponible en `http://localhost:3000` con documentación interactiva Swagger en `/api/docs`.*
@@ -1172,7 +1179,7 @@ cd frontend
 npm install
 npm run dev
 ```
-*La aplicación cliente estará disponible en `http://localhost:3001` o `http://localhost:3000`.*
+*La aplicación cliente estará disponible en `http://localhost:3001` (o `http://localhost:3000` según configuración de puerto).*
 
 #### 5. Ejecución de Pruebas
 ```bash
@@ -1182,7 +1189,44 @@ npm test
 
 # Verificación de cobertura (> 80%)
 npm run test:cov
+
+# Compilación de producción (Frontend y Backend)
+cd frontend && npm run build
+cd backend && npm run build
 ```
+
+---
+
+## 📖 Manual de Usuario, Credenciales de Prueba y Flujos Principales
+
+Para la guía detallada paso a paso de cada pantalla, consulta el documento completo: **[docs/MANUAL_DE_USUARIO.md](docs/MANUAL_DE_USUARIO.md)**.
+
+### Credenciales de Prueba Rápidas
+
+| Rol | Dependencia | Correo | Contraseña | Ruta de Acceso |
+| :--- | :--- | :--- | :--- | :--- |
+| **Admin General** (`ROLE_ADMIN`) | Todas | `admin@torreon.gob.mx` | `Torreon2026!` | `/dashboard-admins` |
+| **Supervisor** (`ROLE_SUPERVISOR`) | SIMAS | `admin@simas.com.mx` | `SimasAdmin2026!` | `/dashboard-admins` |
+| **Supervisor** (`ROLE_SUPERVISOR`) | La OLA | `admin@laola.com.mx` | `LaOlaAdmin2026!` | `/dashboard-admins` |
+| **Supervisor** (`ROLE_SUPERVISOR`) | Obras Públicas | `admin@obraspublicas.com.mx` | `ObrasAdmin2026!` | `/dashboard-admins` |
+| **Cuadrilla** (`ROLE_CREW`) | SIMAS | `operador@flotilla.simas.com.mx` | `SimasOper2026!` | `/dashboard-tecnicos` |
+| **Cuadrilla** (`ROLE_CREW`) | La OLA | `operador@flotilla.laola.com.mx` | `LaOlaOper2026!` | `/dashboard-tecnicos` |
+| **Cuadrilla** (`ROLE_CREW`) | Obras Públicas | `operador@flotilla.obraspublicas.com.mx` | `ObrasOper2026!` | `/dashboard-tecnicos` |
+| **Ciudadano** (`ROLE_CITIZEN`) | N/A | `ciudadano@correo.com` | `Torreon2026!` | `/dashboard-ciudadano` |
+
+*(Referencia completa de dominios y políticas de sesión en [infra/estructura_usuarios.md](infra/estructura_usuarios.md).)*
+
+### Flujos Principales y Reglas Operativas
+
+1. **Seguridad y Protección de Rutas (`proxy.ts` + JWT/RBAC):**
+   - Ningún usuario puede acceder a rutas privadas (`/dashboard-admins`, `/dashboard-tecnicos`, `/dashboard-ciudadano`, `/reportar`, `/mis-reportes`, `/mis-reportes/[folio]`) ni a rutas inexistentes cambiando la URL sin iniciar sesión; se redirige automáticamente a `/auth/login`.
+   - Cada rol solo puede visualizar las pantallas autorizadas para su perfil; si intenta acceder a otro panel, se redirige a su propio dashboard.
+2. **Reporte Ciudadano y Deduplicación Estricta (`50 m`):**
+   - En `/reportar`, el ciudadano responde el cuestionario guiado, adjunta fotografía WebP y confirma su ubicación.
+   - Si ya existe un reporte activo dentro de `50 m` con las **mismas respuestas**, el sistema **impide crear un reporte duplicado** y únicamente permite votar **"Sí, sigue ahí (+1 voto)"**.
+3. **Ciclo de Vida Operativo en Kanban (Integridad del Flujo):**
+   - El administrador/supervisor despacha reportes desde **Nuevos → Asignados** asignando una cuadrilla.
+   - A partir de **Asignados**, el administrador **no puede mover manualmente** la tarjeta ni alterar el estado: el ticket avanza automáticamente a **En Reparación** cuando el operador presiona **Empezar** en `/dashboard-tecnicos`, y a **Resueltos** cuando carga la evidencia fotográfica de cierre.
 
 ---
 
