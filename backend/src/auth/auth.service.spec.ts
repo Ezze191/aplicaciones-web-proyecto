@@ -12,6 +12,7 @@ jest.mock('../notifications/notifications.service', () => ({
 }));
 
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   InternalServerErrorException,
@@ -89,6 +90,7 @@ describe('AuthService', () => {
     existingUser?: Partial<UserEntity> | null;
     role?: RoleEntity | null;
     rolesList?: RoleEntity[];
+    notificationsService?: { sendEventEmail: jest.Mock };
   }) => {
     const usersRepo = {
       findOne: jest.fn().mockResolvedValue(overrides?.existingUser ?? null),
@@ -129,7 +131,7 @@ describe('AuthService', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      overrides?.notificationsService as never,
       jwtTokenService,
     );
 
@@ -564,5 +566,135 @@ describe('AuthService', () => {
       redirectTo: '/dashboard-tecnicos',
     });
     expect(isInstitutionalDomain('ciudadano@gmail.com')).toBe(false);
+  });
+
+  describe('forgotPassword and resetPassword', () => {
+    it('generates a hashed 6-digit OTP and dispatches PASSWORD_RESET email for active user', async () => {
+      const notificationsService = {
+        sendEventEmail: jest.fn().mockResolvedValue(undefined),
+      };
+      const user: Partial<UserEntity> = {
+        id: 'cit-reset-1',
+        email: 'ciudadano@correo.com',
+        firstName: 'Ana',
+        lastName: 'Pérez',
+        isActive: true,
+        resetToken: null,
+        resetTokenExpiresAt: null,
+      };
+      const { service, usersRepo } = makeService({
+        existingUser: user,
+        notificationsService,
+      });
+
+      const res = await service.forgotPassword({
+        email: '  CIUDADANO@Correo.COM ',
+      });
+
+      expect(res.message).toContain('30 minutos');
+      expect(usersRepo.save).toHaveBeenCalledTimes(1);
+      expect(user.resetToken).toBeTruthy();
+      expect(user.resetTokenExpiresAt).toBeInstanceOf(Date);
+      expect(notificationsService.sendEventEmail).toHaveBeenCalledWith(
+        'PASSWORD_RESET',
+        expect.objectContaining({
+          recipientEmail: 'ciudadano@correo.com',
+          resetCode: expect.stringMatching(/^\d{6}$/),
+        }),
+      );
+    });
+
+    it('returns identical generic message without leaking user existence for unknown or inactive emails', async () => {
+      const notificationsService = {
+        sendEventEmail: jest.fn(),
+      };
+      const { service: missingSvc } = makeService({
+        existingUser: null,
+        notificationsService,
+      });
+      const r1 = await missingSvc.forgotPassword({ email: 'noexiste@correo.com' });
+
+      const { service: inactiveSvc } = makeService({
+        existingUser: { id: 'u-inact', email: 'x@correo.com', isActive: false },
+        notificationsService,
+      });
+      const r2 = await inactiveSvc.forgotPassword({ email: 'x@correo.com' });
+
+      expect(r1.message).toBe(r2.message);
+      expect(notificationsService.sendEventEmail).not.toHaveBeenCalled();
+    });
+
+    it('resets password with valid OTP and clears resetToken and activeSessionId', async () => {
+      const hashedCode = await bcrypt.hash('482910', 4);
+      const user: Partial<UserEntity> = {
+        id: 'cit-reset-2',
+        email: 'ciudadano@correo.com',
+        passwordHash: 'old-hash',
+        resetToken: hashedCode,
+        resetTokenExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        activeSessionId: 'old-sess',
+      };
+      const { service, usersRepo } = makeService({ existingUser: user });
+
+      const res = await service.resetPassword({
+        email: 'ciudadano@correo.com',
+        code: ' 482910 ',
+        newPassword: 'NuevaPassword2026!',
+      });
+
+      expect(res.message).toContain('Contraseña actualizada');
+      expect(usersRepo.save).toHaveBeenCalled();
+      expect(user.resetToken).toBeNull();
+      expect(user.resetTokenExpiresAt).toBeNull();
+      expect(user.activeSessionId).toBeNull();
+      expect(
+        await bcrypt.compare('NuevaPassword2026!', user.passwordHash!),
+      ).toBe(true);
+    });
+
+    it('rejects expired, missing, or wrong OTP codes in resetPassword', async () => {
+      const hashedCode = await bcrypt.hash('111222', 4);
+
+      const { service: wrongSvc } = makeService({
+        existingUser: {
+          id: 'u1',
+          email: 'a@correo.com',
+          resetToken: hashedCode,
+          resetTokenExpiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      await expect(
+        wrongSvc.resetPassword({
+          email: 'a@correo.com',
+          code: '999999',
+          newPassword: 'NuevaPassword2026!',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const { service: expiredSvc } = makeService({
+        existingUser: {
+          id: 'u2',
+          email: 'b@correo.com',
+          resetToken: hashedCode,
+          resetTokenExpiresAt: new Date(Date.now() - 60_000),
+        },
+      });
+      await expect(
+        expiredSvc.resetPassword({
+          email: 'b@correo.com',
+          code: '111222',
+          newPassword: 'NuevaPassword2026!',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const { service: missingSvc } = makeService({ existingUser: null });
+      await expect(
+        missingSvc.resetPassword({
+          email: 'none@correo.com',
+          code: '111222',
+          newPassword: 'NuevaPassword2026!',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
   });
 });
