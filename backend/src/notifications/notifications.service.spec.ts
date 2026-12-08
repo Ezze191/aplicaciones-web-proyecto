@@ -137,4 +137,94 @@ describe('NotificationsService', () => {
     });
     expect(resendService.sendEmail).toHaveBeenCalledTimes(1);
   });
+
+  it('lista notificaciones filtradas por rol, marca leídas, descarta y limpia todo', async () => {
+    const adminUser = {
+      id: 'admin-1',
+      email: 'admin@torreon.gob.mx',
+      firstName: 'Admin',
+      lastName: 'General',
+      phone: null,
+      role: 'ROLE_ADMIN',
+      roleLabel: 'Admin',
+      permissions: ['*'],
+      departmentId: null,
+      departmentCode: null,
+      departmentName: null,
+      crewId: null,
+      crewName: null,
+    };
+
+    const supervisorUser = {
+      ...adminUser,
+      id: 'sup-1',
+      role: 'ROLE_SUPERVISOR',
+      departmentId: 'dept-sim',
+    };
+
+    const citizenUser = {
+      ...adminUser,
+      id: 'cit-1',
+      role: 'ROLE_CITIZEN',
+    };
+
+    const { service, dataSource } = makeService([
+      {
+        id: 'n-1',
+        user_id: 'cit-1',
+        department_id: null,
+        report_id: 'rep-1',
+        title: 'Folio creado',
+        message: 'Recibido',
+        type: 'REPORT_CREATED',
+        is_read: false,
+        created_at: new Date(),
+      },
+      {
+        id: 'n-2',
+        user_id: 'cit-1',
+        department_id: null,
+        report_id: 'rep-1',
+        title: 'Folio asignado',
+        message: 'Cuadrilla en camino',
+        type: 'REPORT_ASSIGNED',
+        is_read: true,
+        created_at: new Date(),
+      },
+    ]);
+
+    const resCitizen = await service.listForUser(citizenUser);
+    expect(resCitizen.items).toHaveLength(2);
+    expect(resCitizen.unreadCount).toBe(1);
+    expect(dataSource.query.mock.calls[0][0]).toContain('n.user_id = $1');
+
+    await service.listForUser(supervisorUser);
+    expect(dataSource.query.mock.calls[1][0]).toContain('n.department_id = $2');
+
+    await service.listForUser(adminUser);
+    expect(dataSource.query.mock.calls[2][0]).toContain('n.department_id IS NOT NULL');
+
+    expect(await service.markAsRead('n-1', citizenUser)).toEqual({ ok: true });
+    expect(await service.markAllAsRead(supervisorUser)).toEqual({ ok: true });
+    expect(await service.dismissOne('n-1', citizenUser)).toEqual({ ok: true });
+    expect(await service.clearAll(adminUser)).toEqual({ ok: true });
+  });
+
+  it('maneja errores de consulta al verificar destinatarios sin interrumpir el flujo', async () => {
+    const { service, dataSource, resendService } = makeService();
+    dataSource.query.mockRejectedValue(new Error('DB timeout'));
+
+    const saved = await service.createInApp({
+      userId: 'user-err-1',
+      title: 'Aviso',
+      message: 'Mensaje',
+    });
+    expect(saved.title).toBe('Aviso');
+
+    await service.sendEventEmail('REPORT_CREATED', {
+      recipientEmail: 'alguien@correo.com',
+      folio: 'SIM-1',
+    });
+    expect(resendService.sendEmail).not.toHaveBeenCalled();
+  });
 });

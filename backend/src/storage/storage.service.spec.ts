@@ -117,4 +117,90 @@ describe('StorageService', () => {
       'http://localhost:3000/uploads/reportes/SIM-2026-0001/antes/img.png',
     );
   });
+
+  it('uploads and renames evidences in Cloudinary when valid CLOUDINARY_URL is configured', async () => {
+    const originalFetch = global.fetch;
+    const fetchMock = jest
+      .fn()
+      // 1. uploadToCloudinary
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          secure_url:
+            'https://res.cloudinary.com/mycloud/image/upload/v170000/reportes/pendientes/evidencia_antes_1.png',
+          public_id: 'reportes/pendientes/evidencia_antes_1',
+        }),
+      })
+      // 2. renameInCloudinary
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          secure_url:
+            'https://res.cloudinary.com/mycloud/image/upload/v170001/reportes/SIM-2026-2001/antes/evidencia_antes_1.png',
+        }),
+      })
+      // 3. asset_folder update
+      .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    try {
+      const service = makeService('cloudinary://123456:secretKey@mycloud');
+
+      const uploaded = await service.uploadEvidence(makeFile(), undefined, {
+        stage: 'antes',
+      });
+      expect(uploaded.provider).toBe('cloudinary');
+      expect(uploaded.url).toContain('res.cloudinary.com/mycloud/');
+
+      const movedUrl = await service.moveEvidenceToReportFolio(
+        uploaded.url,
+        'SIM-2026-2001',
+        'antes',
+      );
+      expect(movedUrl).toContain('reportes/SIM-2026-2001/antes/');
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('falls back to local storage or keeps original URL when Cloudinary requests fail', async () => {
+    const originalFetch = global.fetch;
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        text: async () => 'Upload error',
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        text: async () => 'Rename error',
+      });
+
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    try {
+      const service = makeService('cloudinary://123456:secretKey@mycloud');
+      const fallback = await service.uploadEvidence(makeFile(), 'http://localhost:3000', {
+        folio: 'SIM-2026-2002',
+        stage: 'despues',
+      });
+      expect(fallback.provider).toBe('local');
+      expect(fallback.path).toContain('reportes/SIM-2026-2002/despues/');
+
+      const cloudinaryPendingUrl =
+        'https://res.cloudinary.com/mycloud/image/upload/v1/reportes/pendientes/evidencia_antes_9.webp';
+      const unchanged = await service.moveEvidenceToReportFolio(
+        cloudinaryPendingUrl,
+        'SIM-2026-2002',
+        'antes',
+      );
+      expect(unchanged).toBe(cloudinaryPendingUrl);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });
