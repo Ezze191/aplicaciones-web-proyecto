@@ -27,6 +27,8 @@ describe('AuthController', () => {
     getProfile: jest.fn(),
     getProfileWithRedirect: jest.fn(),
     listRoles: jest.fn(),
+    forgotPassword: jest.fn(),
+    resetPassword: jest.fn(),
   } as unknown as AuthService;
 
   const controller = new AuthController(mockAuthService);
@@ -90,6 +92,23 @@ describe('AuthController', () => {
     await expect(controller.listRoles()).resolves.toEqual([
       { name: UserRole.ADMIN },
     ]);
+
+    (mockAuthService.forgotPassword as jest.Mock).mockResolvedValue({
+      message: 'sent',
+    });
+    (mockAuthService.resetPassword as jest.Mock).mockResolvedValue({
+      message: 'updated',
+    });
+    await expect(
+      controller.forgotPassword({ email: 'ana@correo.com' }),
+    ).resolves.toEqual({ message: 'sent' });
+    await expect(
+      controller.resetPassword({
+        email: 'ana@correo.com',
+        code: '123456',
+        newPassword: 'NewPassword2026!',
+      }),
+    ).resolves.toEqual({ message: 'updated' });
   });
 
   it('returns RBAC verification responses for admin, cuadrilla and ciudadano endpoints', () => {
@@ -136,6 +155,12 @@ describe('AuthController', () => {
 
     expect(getHandlerMetadata<boolean>('register', IS_PUBLIC_KEY)).toBe(true);
     expect(getHandlerMetadata<boolean>('login', IS_PUBLIC_KEY)).toBe(true);
+    expect(getHandlerMetadata<boolean>('forgotPassword', IS_PUBLIC_KEY)).toBe(
+      true,
+    );
+    expect(getHandlerMetadata<boolean>('resetPassword', IS_PUBLIC_KEY)).toBe(
+      true,
+    );
     expect(
       getHandlerMetadata<string[]>('verifyAdminAccess', ROLES_KEY),
     ).toEqual(['ROLE_ADMIN', 'ROLE_SUPERVISOR']);
