@@ -27,11 +27,19 @@ async function bootstrap() {
       }),
     );
 
-    const uploadsPath = path.join(process.cwd(), 'uploads');
-    fs.mkdirSync(uploadsPath, { recursive: true });
-    app.useStaticAssets(uploadsPath, {
-      prefix: '/uploads/',
-    });
+    const uploadsPath = process.env.VERCEL
+      ? path.join('/tmp', 'uploads')
+      : path.join(process.cwd(), 'uploads');
+    try {
+      fs.mkdirSync(uploadsPath, { recursive: true });
+      app.useStaticAssets(uploadsPath, {
+        prefix: '/uploads/',
+      });
+    } catch (uploadDirError) {
+      logger.warn(
+        `⚠️ No se pudo inicializar el directorio de uploads (${uploadsPath}): ${uploadDirError instanceof Error ? uploadDirError.message : 'error'}`,
+      );
+    }
 
     const swaggerConfig = new DocumentBuilder()
       .setTitle('S.I.U API')

@@ -14,6 +14,7 @@ export function proxy(request: NextRequest) {
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api') ||
+    pathname.startsWith('/uploads') ||
     pathname.startsWith('/images') ||
     pathname.includes('.')
   ) {

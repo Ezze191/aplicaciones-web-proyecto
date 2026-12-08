@@ -30,7 +30,9 @@ interface CloudinaryCreds {
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
-  private readonly uploadsRoot = path.join(process.cwd(), 'uploads');
+  private readonly uploadsRoot = process.env.VERCEL
+    ? path.join('/tmp', 'uploads')
+    : path.join(process.cwd(), 'uploads');
 
   constructor(private readonly configService: ConfigService) {}
 

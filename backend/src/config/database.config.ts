@@ -9,9 +9,13 @@ export function createTypeOrmOptions(
   configService: ConfigService,
 ): TypeOrmModuleOptions {
   const isProduction = configService.get<string>('NODE_ENV') === 'production';
-  const useSsl = configService.get<string>('DB_SSL') === 'true';
+  const dbSslEnv = configService.get<string>('DB_SSL');
   const host = configService.get<string>('DB_HOST');
   const databaseUrl = configService.get<string>('DATABASE_URL');
+  const useSsl =
+    dbSslEnv === 'true' ||
+    (dbSslEnv !== 'false' &&
+      Boolean(databaseUrl && /sslmode=/i.test(databaseUrl)));
 
   if (!host && !databaseUrl) {
     throw new Error(
